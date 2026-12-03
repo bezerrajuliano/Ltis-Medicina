@@ -476,8 +476,9 @@ const lensCanvas = $('lens'), lctx = lensCanvas.getContext('2d');
 const lensTex = new THREE.CanvasTexture(lensCanvas); lensTex.colorSpace = THREE.SRGBColorSpace;
 const TIPZ = -.0115, SCOPE_BASEZ = -.075;
 const scope = new THREE.Group(); scope.visible = false; scene.add(scope);
+let scopeScreen = null;
 const scopeAnchor = new THREE.Group(); // pose base na mão; o dermatoscópio recua dentro dele com a pressão
-function poseAnchor(){ scopeAnchor.position.set(0,0,S.flip ? -SCOPE_BASEZ : SCOPE_BASEZ); scopeAnchor.rotation.set(0,S.flip ? Math.PI : 0,0); }
+function poseAnchor(){ scopeAnchor.position.set(0,0,S.flip ? -SCOPE_BASEZ : SCOPE_BASEZ); scopeAnchor.rotation.set(0,S.flip ? Math.PI : 0,0); if (scopeScreen) scopeScreen.rotation.z = S.scrFlip ? Math.PI : 0; }
 const scopeProc = new THREE.Group(); scope.add(scopeProc);
 { const dark = new THREE.MeshStandardMaterial({color:'#22272b', roughness:.45, metalness:.3});
   const handle = new THREE.Mesh(new THREE.CylinderGeometry(.015,.017,.12,24), dark); handle.rotation.x = Math.PI/2; handle.position.z = .075; scopeProc.add(handle);
@@ -488,13 +489,13 @@ const scopeProc = new THREE.Group(); scope.add(scopeProc);
 const screenMount = new THREE.Group(); screenMount.position.set(0,.058,.02); screenMount.rotation.x = -.5; scope.add(screenMount);
 { const dark = new THREE.MeshStandardMaterial({color:'#15191b', roughness:.5});
   screenMount.add(new THREE.Mesh(new THREE.BoxGeometry(.076,.076,.006), dark));
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.07,.07), new THREE.MeshBasicMaterial({map:lensTex, transparent:true, toneMapped:false})); scr.position.z = .0031; screenMount.add(scr);
+  scopeScreen = new THREE.Mesh(new THREE.PlaneGeometry(.07,.07), new THREE.MeshBasicMaterial({map:lensTex, transparent:true, toneMapped:false})); scopeScreen.position.z = .0031; screenMount.add(scopeScreen);
   const arm = new THREE.Mesh(new THREE.BoxGeometry(.01,.04,.01), dark); arm.position.set(0,-.035,-.01); screenMount.add(arm); }
 const fovRing = new THREE.Mesh(new THREE.TorusGeometry(1,.025,8,72), new THREE.MeshBasicMaterial({color:'#1fb39f', toneMapped:false})); fovRing.visible = false; scene.add(fovRing);
 
 /* ============ estado ============ */
 const S = { step:'intro', mode:'exam', pol:true, gel:false, zoomI:0, pressT:false, shaved:false, ruler:true, hl:false, showAnn:false,
-  cur:-1, sel:null, xr:null, hover:null, rotT:0, flip:true };
+  cur:-1, sel:null, xr:null, hover:null, rotT:0, flip:true, scrFlip:true };
 let lesions = [], skinTex = null, bubbles = [];
 const LOCK = new Set(['struct','dx','cd','fb']);
 
@@ -600,7 +601,7 @@ function uiModel(){
       {type:'label', text:'Dermatoscópio'},
       {type:'btns', cols:3, items:[B('pol','Polarizada',{on:S.pol}), B('gel','Gel de contato',{on:S.gel}), B('ruler','Régua',{on:S.ruler}),
         B('zoom:-1','Zoom −',{dis:S.zoomI===0}), B('zoom:1','Zoom +',{dis:S.zoomI===3}), B('shave','Raspar pelos',{on:S.shaved}),
-        ...(xr ? [B('flip','Inverter dermatoscópio',{on:S.flip})] : []),
+        ...(xr ? [B('flip','Inverter dermatoscópio',{on:S.flip}), B('scrflip','Girar imagem da tela',{on:S.scrFlip})] : []),
         ...(xr ? [] : [B('press','Pressão forte',{on:S.pressT})])]},
       {type:'label', text:'Paciente'},
       {type:'btns', cols:3, items:[B('rot:1','Girar ⟲'), B('rot:-1','Girar ⟳'), B('hl','Destacar lesões',{on:S.hl})]},
@@ -708,6 +709,7 @@ function act(id){
     case 'rot': S.rotT += (+v)*Math.PI/2; break;
     case 'hl': S.hl = !S.hl; break;
     case 'flip': S.flip = !S.flip; poseAnchor(); break;
+    case 'scrflip': S.scrFlip = !S.scrFlip; poseAnchor(); break;
     case 'les': focusLesion(+v); break;
     case 'eval': if (lesions[S.cur]){ S.sel = { st:new Set(), dx:null, cd:null }; S.step = 'struct'; } break;
     case 'st': S.sel.st.has(v) ? S.sel.st.delete(v) : S.sel.st.add(v); break;
