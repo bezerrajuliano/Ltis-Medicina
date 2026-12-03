@@ -476,6 +476,8 @@ const lensCanvas = $('lens'), lctx = lensCanvas.getContext('2d');
 const lensTex = new THREE.CanvasTexture(lensCanvas); lensTex.colorSpace = THREE.SRGBColorSpace;
 const TIPZ = -.0115, SCOPE_BASEZ = -.075;
 const scope = new THREE.Group(); scope.visible = false; scene.add(scope);
+const scopeAnchor = new THREE.Group(); // pose base na mão; o dermatoscópio recua dentro dele com a pressão
+function poseAnchor(){ scopeAnchor.position.set(0,0,S.flip ? -SCOPE_BASEZ : SCOPE_BASEZ); scopeAnchor.rotation.set(0,S.flip ? Math.PI : 0,0); }
 const scopeProc = new THREE.Group(); scope.add(scopeProc);
 { const dark = new THREE.MeshStandardMaterial({color:'#22272b', roughness:.45, metalness:.3});
   const handle = new THREE.Mesh(new THREE.CylinderGeometry(.015,.017,.12,24), dark); handle.rotation.x = Math.PI/2; handle.position.z = .075; scopeProc.add(handle);
@@ -705,7 +707,7 @@ function act(id){
     case 'press': S.pressT = !S.pressT; break;
     case 'rot': S.rotT += (+v)*Math.PI/2; break;
     case 'hl': S.hl = !S.hl; break;
-    case 'flip': S.flip = !S.flip; scope.rotation.set(0,0,S.flip ? Math.PI : 0); break;
+    case 'flip': S.flip = !S.flip; poseAnchor(); break;
     case 'les': focusLesion(+v); break;
     case 'eval': if (lesions[S.cur]){ S.sel = { st:new Set(), dx:null, cd:null }; S.step = 'struct'; } break;
     case 'st': S.sel.st.has(v) ? S.sel.st.delete(v) : S.sel.st.add(v); break;
@@ -793,7 +795,7 @@ const ctrls = [0,1].map(i => {
   c.addEventListener('selectstart', () => { if (o.hover) act(o.hover); });
   return o; });
 const rightCtrl = () => ctrls.find(o => o.src && o.src.handedness === 'right') || ctrls.find(o => o.src);
-function attachScope(){ const r = rightCtrl(); if (r && S.xr){ r.g.add(scope); scope.position.set(0,0,SCOPE_BASEZ); scope.rotation.set(0,0,S.flip ? Math.PI : 0); scope.visible = true; } }
+function attachScope(){ const r = rightCtrl(); if (r && S.xr){ r.g.add(scopeAnchor); poseAnchor(); scopeAnchor.add(scope); scope.position.set(0,0,0); scope.rotation.set(0,0,0); scope.visible = true; } }
 async function startXR(mode){
   if (renderer.xr.isPresenting){ renderer.xr.getSession().end(); return; }
   try {
@@ -802,7 +804,7 @@ async function startXR(mode){
     S.xr = mode; room.visible = mode !== 'immersive-ar'; scene.background = mode === 'immersive-ar' ? null : BG; vrPanel.visible = true;
     if (S.step === 'intro'){ newCase(); S.step = 'exam'; }
     attachScope(); renderUI();
-    session.addEventListener('end', () => { S.xr = null; room.visible = true; scene.background = BG; vrPanel.visible = false; scope.removeFromParent(); scene.add(scope); scope.visible = false; renderUI(); });
+    session.addEventListener('end', () => { S.xr = null; room.visible = true; scene.background = BG; vrPanel.visible = false; scopeAnchor.removeFromParent(); scope.removeFromParent(); scene.add(scope); scope.visible = false; renderUI(); });
   } catch (err){ console.error(err); toast('Não foi possível abrir a sessão XR aqui. No Quest, abra a página hospedada em HTTPS no navegador dos óculos.', 6000); }
 }
 $('bVR').onclick = () => startXR('immersive-vr'); $('bAR').onclick = () => startXR('immersive-ar');
@@ -824,12 +826,12 @@ function xrFrame(dt){
     else { const x = ax[2] || 0; if (Math.abs(x) > .2) S.rotT -= x*dt*1.6; if (edge(4)) act('hl'); if (edge(5)) act('ruler'); }
     o.prev = b; }
   xrHit = null; const r = rightCtrl();
-  if (r && scope.parent === r.g){
-    tmpV.set(0,0,SCOPE_BASEZ+TIPZ).applyMatrix4(r.g.matrixWorld); tmpM.identity().extractRotation(r.g.matrixWorld); tmpD.set(0,0,-1).applyMatrix4(tmpM);
+  if (r && scopeAnchor.parent === r.g){
+    scopeAnchor.updateMatrixWorld(true); tmpV.set(0,0,TIPZ).applyMatrix4(scopeAnchor.matrixWorld); tmpM.identity().extractRotation(scopeAnchor.matrixWorld); tmpD.set(0,0,-1).applyMatrix4(tmpM);
     ray.set(tmpV.clone().addScaledVector(tmpD,-.05), tmpD); ray.far = .12; const h = ray.intersectObjects(bodyMeshes,false)[0];
     if (h && h.face){ const gap = h.distance-.05; if (gap < .03){ const nW = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
       xrHit = { pW:h.point.clone(), nW, p:patient.worldToLocal(h.point.clone()), gap, press:clamp(-gap/.012,0,1) }; } }
-    scope.position.z = SCOPE_BASEZ + (xrHit ? Math.max(0,-xrHit.gap) : 0);
+    scope.position.z = xrHit ? Math.max(0,-xrHit.gap) : 0;
     const contact = !!xrHit && xrHit.gap < .004; if (contact && !r.contact){ const ha = r.src.gamepad && r.src.gamepad.hapticActuators; if (ha && ha[0] && ha[0].pulse) ha[0].pulse(.35,40); } r.contact = contact;
   }
 }
