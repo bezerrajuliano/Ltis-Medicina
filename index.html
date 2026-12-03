@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DermatoXR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clínico, calmo, direto — um simulador de treino, não um site.
+   IDEA: a sala de exame + o visor do dermatoscópio (lente circular) como peça central.
+   PICTURE: o paciente 3D em tela cheia; a lente circular grande sobreposta.
+   COLOUR and TYPE: painéis verde-petróleo escuro, acento verde-água, ação em coral; Figtree.
+   LAYOUT: cena inteira; lente à esquerda, painel à direita; no celular, painel embaixo. */
+:root{color-scheme:dark;--ink:#e8f3f1;--panel:rgba(12,26,25,.92);--acc:#1fb39f;--hot:#ff7a59;--mute:#9cc2bb}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#dfe5e6;font:16px/1.5 Figtree,system-ui,sans-serif;color:var(--ink)}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#top{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
+#top>*{pointer-events:auto}
+.brand{background:var(--panel);padding:8px 14px;border-radius:12px;font-weight:700;letter-spacing:.2px}
+.brand span{color:var(--acc)}
+.seg{display:flex;background:var(--panel);border-radius:12px;padding:4px}
+button{font:600 15px Figtree,system-ui,sans-serif;border:0;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;background:#20302e;color:var(--ink)}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button.on{background:var(--acc);color:#04211d}
+button.pri{background:var(--hot);color:#1a0d08}
+button:disabled{opacity:.35;cursor:default}
+.seg button{background:transparent}.seg button.on{background:var(--acc)}
+.tb{background:var(--panel)}
+#glbMenu{position:fixed;top:68px;right:12px;background:var(--panel);border-radius:14px;padding:14px;width:300px;display:none;font-size:14px}
+#glbMenu.open{display:block}
+#glbMenu button{width:100%;margin:6px 0}
+#glbMenu p{margin:6px 0;color:var(--mute)}
+#panel{position:fixed;top:70px;right:12px;bottom:12px;width:min(380px,40vw);overflow:auto;background:var(--panel);border-radius:18px;padding:18px 18px 22px}
+#panel h2{margin:0 0 8px;font-size:24px;line-height:1.15}
+#panel h3{margin:14px 0 6px;font-size:13px;color:var(--mute);font-weight:600}
+#panel p{margin:6px 0 10px;color:#cfe2de;font-size:15px}
+.btns{display:grid;gap:8px;margin:6px 0 10px}
+.c1{grid-template-columns:1fr}.c2{grid-template-columns:1fr 1fr}.c3{grid-template-columns:repeat(3,1fr)}.c6{grid-template-columns:repeat(6,1fr)}
+.btns button{padding:8px 8px;font-size:14px;line-height:1.2}
+#lensWrap{position:fixed;left:16px;bottom:16px;width:min(44vh,40vw);display:none}
+#lensWrap.show{display:block}
+#lens{width:100%;aspect-ratio:1;display:block;border-radius:50%;box-shadow:0 0 0 6px #121a1b,0 0 0 8px #1fb39f55,0 18px 40px rgba(0,0,0,.45);background:#050607}
+#lensCap{margin-top:10px;text-align:center;background:var(--panel);border-radius:10px;padding:6px 10px;font-size:14px}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#0c1a19;color:var(--ink);font-size:18px;z-index:9;text-align:center;padding:24px}
+#toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);background:var(--panel);padding:10px 16px;border-radius:12px;display:none;max-width:90vw;font-size:14px;z-index:5}
+@media(max-width:700px){
+ #panel{top:auto;left:8px;right:8px;width:auto;height:46vh;bottom:8px}
+ #lensWrap{left:auto;right:10px;bottom:auto;top:66px;width:min(38vw,190px)}
+ #lensCap{font-size:12px}
+ .brand{display:none}
+}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="loading">Carregando o simulador de dermatoscopia…</div>
+<canvas id="gl"></canvas>
+<div id="top">
+  <div class="brand">Dermato<span>XR</span></div>
+  <div class="seg" role="group" aria-label="Modo">
+    <button id="mNav">Navegar</button><button id="mExam" class="on">Examinar</button>
+  </div>
+  <div style="flex:1"></div>
+  <button id="bVR" class="tb">Entrar em VR</button>
+  <button id="bAR" class="tb">Entrar em AR</button>
+  <button id="bGLB" class="tb">Modelos .glb</button>
+</div>
+<div id="glbMenu">
+  <p>Troque os modelos provisórios pelos seus arquivos. Também dá para arrastar um .glb para a janela (vai para o corpo, ou para o dermatoscópio se o nome tiver "dermato" ou "scope").</p>
+  <button id="bBody">Carregar corpo (.glb)</button>
+  <button id="bScope">Carregar dermatoscópio (.glb)</button>
+  <p>Corpo: de frente para +Z, em pé (pose de repouso). Dermatoscópio: lente apontando para −Z, cabo para +Z.</p>
+</div>
+<input type="file" id="fBody" accept=".glb,.gltf" hidden>
+<input type="file" id="fScope" accept=".glb,.gltf" hidden>
+<div id="panel"></div>
+<div id="lensWrap"><canvas id="lens" width="512" height="512"></canvas><div id="lensCap"></div></div>
+<div id="toast"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+{
+const $ = id => document.getElementById(id);
+const FONT = 'Figtree, system-ui, sans-serif';
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ============ conteúdo didático ============ */
+const STRUCT = {
+  rede_reg:'Rede pigmentar regular', rede_atip:'Rede pigmentar atípica', estrias:'Estrias / pseudópodes irregulares',
+  veu:'Véu azul-esbranquiçado', glob:'Pontos e glóbulos irregulares', brancas:'Linhas brancas brilhantes',
+  milia:'Cistos tipo milium', comedo:'Aberturas pseudocomedônicas', cerebri:'Padrão cerebriforme',
+  arbor:'Vasos arboriformes', ninhos:'Ninhos ovoides azul-acinzentados', ulcera:'Ulceração',
+  lacunas:'Lacunas vermelho-arroxeadas', mancha:'Área branca central (cicatricial)'
+};
+const DX = { nevo:'Nevo melanocítico comum', mel:'Melanoma', ks:'Ceratose seborreica', cbc:'Carcinoma basocelular', hem:'Hemangioma (angioma)', df:'Dermatofibroma' };
+const CD = { acomp:'Acompanhamento clínico e orientação', bio:'Biópsia e encaminhamento', nada:'Benigna: sem tratamento necessário' };
+const INFO = {
+  nevo:{ size:5, st:['rede_reg'], opt:[], cd:['acomp','nada'],
+    exp:'Lesão simétrica, de uma ou duas cores, com rede pigmentar regular que vai afinando na periferia. Padrão reticular típico de nevo juncional; pela regra dos 7 pontos a pontuação é 0.' },
+  mel:{ size:11, st:['rede_atip','estrias','veu','glob','brancas'], opt:[], cd:['bio'],
+    exp:'Assimetria de cor e de estrutura, com várias cores (marrom, preto, azul-acinzentado, branco e vermelho). Regra dos 7 pontos: rede atípica (2) + véu azul-esbranquiçado (2) + estrias irregulares (1) + glóbulos irregulares (1) = 6. Três pontos ou mais já indicam biópsia. As linhas brancas brilhantes só aparecem com luz polarizada.' },
+  ks:{ size:9, st:['milia','comedo','cerebri'], opt:[], cd:['nada'],
+    exp:'Borda nítida, "roída de traça", sem rede pigmentar. Cistos tipo milium (mais brilhantes na luz não polarizada), aberturas pseudocomedônicas e sulcos e cristas formando o padrão cerebriforme. Lesão benigna; a remoção só se justifica por estética ou incômodo.' },
+  cbc:{ size:7, st:['arbor','ninhos','ulcera','brancas'], opt:[], cd:['bio'],
+    exp:'Sem rede pigmentar. Vasos arboriformes nítidos e ramificados (somem quando você aperta demais o dermatoscópio), ninhos ovoides azul-acinzentados e ulceração. Estruturas brancas brilhantes aparecem na luz polarizada. A conduta é biópsia e tratamento, geralmente cirúrgico.' },
+  hem:{ size:4, st:['lacunas'], opt:[], cd:['nada'],
+    exp:'Lacunas vermelhas a vermelho-arroxeadas, bem delimitadas e separadas por septos esbranquiçados. Lesão vascular benigna, sem necessidade de tratamento.' },
+  df:{ size:6, st:['mancha','rede_reg'], opt:['brancas'], cd:['nada'],
+    exp:'Área branca central cicatricial com rede pigmentar delicada na periferia. Na clínica, o sinal da covinha: ao pinçar, a lesão afunda. Linhas brancas brilhantes centrais podem aparecer na luz polarizada. Benigno.' }
+};
+const SITES = [
+  {nome:'Tórax anterior', h:.735, x:.035, dir:'front', hair:false},
+  {nome:'Abdome', h:.61, x:-.06, dir:'front', hair:false},
+  {nome:'Dorso superior', h:.77, x:-.08, dir:'back', hair:false},
+  {nome:'Região lombar', h:.62, x:.07, dir:'back', hair:false},
+  {nome:'Coxa', h:.40, x:.095, dir:'front', hair:true},
+  {nome:'Panturrilha', h:.20, x:-.09, dir:'back', hair:true},
+  {nome:'Ombro', h:.81, x:.165, dir:'front', hair:false},
+  {nome:'Face (região malar)', h:.965, x:.04, dir:'front', hair:false}
+];
+const ZOOMS = [1, 1.5, 2, 3], ZL = ['10×','15×','20×','30×'];
+
+/* ============ texturas procedurais ============ */
+const LS = 1.95, FOV0 = 30, TEX = 1024, GPX = 64, TEX_MM = 16*LS, PXMM = TEX / TEX_MM; // LS: escala didática das lesões
+const mk = (w = TEX, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function noise(R, P = 64){ const g = new Float32Array(P*P); for (let i = 0; i < g.length; i++) g[i] = R();
+  const at = (i, j) => g[((j % P + P) % P) * P + ((i % P + P) % P)];
+  return (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf*xf*(3-2*xf), v = yf*yf*(3-2*yf);
+    const a = at(xi,yi), b = at(xi+1,yi), c = at(xi,yi+1), d = at(xi+1,yi+1); return a + (b-a)*u + (c-a)*v + (a-b-c+d)*u*v; }; }
+function blobFn(Rr, amp, R){ const k = []; for (let i = 1; i <= 6; i++) k.push({ a: amp*(R()*2-1)/i, p: R()*6.283, n: i+1 });
+  return t => clamp(Rr*(1 + k.reduce((s,q) => s + q.a*Math.sin(q.n*t + q.p), 0)), Rr*.55, 470); }
+function blobPath(x, cx, cy, rf){ x.beginPath(); for (let i = 0; i <= 160; i++){ const t = i/160*Math.PI*2, r = rf(t); const px = cx + Math.cos(t)*r, py = cy + Math.sin(t)*r; i ? x.lineTo(px,py) : x.moveTo(px,py); } x.closePath(); }
+const inBlob = (px, py, rf, f = 1) => Math.hypot(px-512, py-512) < rf(Math.atan2(py-512, px-512))*f;
+function spot(x, cx, cy, r, a, b){ const g = x.createRadialGradient(cx,cy,0,cx,cy,Math.max(.1,r)); g.addColorStop(0,a); g.addColorStop(1,b); x.fillStyle = g; x.beginPath(); x.arc(cx,cy,Math.max(.1,r),0,7); x.fill(); }
+function noiseFill(x, R, cols, sc = 6, con = 1.3){
+  const n = noise(R), N = 256, c = mk(N), cx = c.getContext('2d'), im = cx.createImageData(N,N);
+  for (let y = 0; y < N; y++) for (let i = 0; i < N; i++){
+    const u = i/N*sc, w = y/N*sc; let v = n(u,w)*.55 + n(u*2.1+7,w*2.1+3)*.3 + n(u*4.3+1,w*4.3+9)*.15;
+    v = clamp((v-.5)*con+.5, 0, .999); const f = v*(cols.length-1), j = Math.floor(f), t = f-j, A = cols[j], B = cols[j+1], k = (y*N+i)*4;
+    im.data[k] = A[0]+(B[0]-A[0])*t; im.data[k+1] = A[1]+(B[1]-A[1])*t; im.data[k+2] = A[2]+(B[2]-A[2])*t; im.data[k+3] = 255; }
+  cx.putImageData(im,0,0); x.drawImage(c,0,0,TEX,TEX); }
+function softMask(x, rf, f){ const m = mk(), mx = m.getContext('2d'); mx.filter = `blur(${f}px)`; mx.fillStyle = '#fff'; blobPath(mx,512,512,rf); mx.fill();
+  x.save(); x.globalCompositeOperation = 'destination-in'; x.drawImage(m,0,0); x.restore(); }
+function radialFade(c, cx, cy, r0, r1){ const x = c.getContext('2d'); x.save(); x.globalCompositeOperation = 'destination-in';
+  const g = x.createRadialGradient(cx,cy,r0,cx,cy,r1); g.addColorStop(0,'#000'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0,0,TEX,TEX); x.restore(); }
+function netLayer(R, o){ const { sp = 22, hole = .34, hv = .2, jit = .5, col = '#4e2e1c' } = o; const c = mk(), x = c.getContext('2d');
+  x.fillStyle = col; x.fillRect(0,0,TEX,TEX); x.globalCompositeOperation = 'destination-out';
+  for (let gy = sp/2, row = 0; gy < TEX; gy += sp*.87, row++) for (let gx = (row%2)*sp/2; gx < TEX; gx += sp){
+    const px = gx+(R()-.5)*sp*jit, py = gy+(R()-.5)*sp*jit, r = Math.max(1, sp*hole*(1+(R()-.5)*2*hv));
+    x.beginPath(); x.ellipse(px,py,r,r*(.75+R()*.5),R()*3.14,0,7); x.fill(); }
+  x.globalCompositeOperation = 'source-over'; return c; }
+const atop = (x, c) => { x.save(); x.globalCompositeOperation = 'source-atop'; x.drawImage(c,0,0); x.restore(); };
+const toMM = (px, py) => [(px-512)/PXMM, (512-py)/PXMM];
+const pol2 = (a, r) => [512+Math.cos(a)*r, 512+Math.sin(a)*r];
+function near(R, c, r){ const a = R()*6.283, d = Math.sqrt(R())*r; return [c[0]+Math.cos(a)*d, c[1]+Math.sin(a)*d]; }
+function shortLines(x, R, c, r, n, base){ for (let k = 0; k < n; k++){ const p = near(R,c,r), a = base + (R()<.5?0:Math.PI/2) + (R()-.5)*.25, l = 12+R()*16;
+  x.beginPath(); x.moveTo(p[0]-Math.cos(a)*l/2, p[1]-Math.sin(a)*l/2); x.lineTo(p[0]+Math.cos(a)*l/2, p[1]+Math.sin(a)*l/2); x.stroke(); } }
+
+const GEN = {
+  nevo(R){ const Rr = 2.5*GPX, rf = blobFn(Rr,.05,R), b = mk(), x = b.getContext('2d');
+    noiseFill(x,R,[[160,104,70],[140,90,60],[120,76,50]],5,1.2);
+    spot(x,512,512,Rr,'rgba(80,45,28,.35)','rgba(80,45,28,0)'); softMask(x,rf,10);
+    const n = netLayer(R,{sp:21,hole:.3,hv:.18,jit:.35,col:'rgba(58,32,20,1)'}); radialFade(n,512,512,Rr*.45,Rr); atop(x,n);
+    return { base:b, ann:[{x:0,y:0,r:3.1*LS,l:'Rede regular e simétrica'}] }; },
+
+  mel(R){ const Rr = 5.5*GPX, rf = blobFn(Rr,.16,R), b = mk(), x = b.getContext('2d'), A = R()*6.283;
+    noiseFill(x,R,[[70,40,28],[112,68,44],[150,98,64],[118,72,47],[85,50,32]],5,1.7);
+    const pk = pol2(A+2.4,Rr*.45); x.save(); x.filter = 'blur(14px)'; x.fillStyle = 'rgba(206,118,120,.55)'; x.beginPath(); x.arc(pk[0],pk[1],Rr*.3,0,7); x.fill(); x.restore();
+    const bl = pol2(A+.8,Rr*.25); x.save(); x.filter = 'blur(8px)'; x.fillStyle = 'rgba(30,16,12,.85)'; blobPath(x,bl[0],bl[1],blobFn(Rr*.22,.3,R)); x.fill(); x.restore();
+    const rg = pol2(A+3.7,Rr*.32); x.save(); x.filter = 'blur(10px)'; x.fillStyle = 'rgba(232,222,224,.65)'; x.beginPath(); x.arc(rg[0],rg[1],Rr*.2,0,7); x.fill(); x.restore();
+    for (let k = 0; k < 50; k++){ const p = near(R,rg,Rr*.2); x.fillStyle = 'rgba(90,95,112,.7)'; x.beginPath(); x.arc(p[0],p[1],1.5+R()*1.5,0,7); x.fill(); }
+    const vl = pol2(A+5,Rr*.38); x.save(); x.filter = 'blur(12px)'; const gv = x.createRadialGradient(vl[0],vl[1],0,vl[0],vl[1],Rr*.34);
+    gv.addColorStop(0,'rgba(105,126,165,.95)'); gv.addColorStop(.7,'rgba(140,156,188,.85)'); gv.addColorStop(1,'rgba(160,172,198,.5)'); x.fillStyle = gv; blobPath(x,vl[0],vl[1],blobFn(Rr*.28,.25,R)); x.fill(); x.restore();
+    softMask(x,rf,6);
+    const nw = pol2(A+1.9,Rr*.42), n = netLayer(R,{sp:28,hole:.27,hv:.9,jit:1,col:'rgba(30,16,10,1)'}); radialFade(n,nw[0],nw[1],Rr*.25,Rr*.5); atop(x,n);
+    const sa = A+.9; x.lineCap = 'round';
+    for (let k = 0; k < 16; k++){ const a = sa+(R()-.5)*1.1, p0 = pol2(a,rf(a)*.86); let r1 = Math.min(500, rf(a)*(1.04+R()*.1)); const p1 = pol2(a+(R()-.5)*.08,r1);
+      x.strokeStyle = x.fillStyle = 'rgba(35,19,12,.92)'; x.lineWidth = 6+R()*5; x.beginPath(); x.moveTo(p0[0],p0[1]); x.lineTo(p1[0],p1[1]); x.stroke(); x.beginPath(); x.arc(p1[0],p1[1],5+R()*3,0,7); x.fill(); }
+    const gl = pol2(A+3,Rr*.55);
+    for (let k = 0; k < 50; k++){ const p = near(R,gl,Rr*.3); if (!inBlob(p[0],p[1],rf,1.08)) continue; x.fillStyle = R()<.5 ? 'rgba(25,14,10,.95)' : 'rgba(72,38,24,.95)'; x.beginPath(); x.arc(p[0],p[1],2+R()*R()*11,0,7); x.fill(); }
+    const v = mk(), vx = v.getContext('2d'); vx.fillStyle = 'rgba(170,25,45,.9)';
+    for (let k = 0; k < 40; k++){ const p = near(R,pk,Rr*.28); vx.beginPath(); vx.arc(p[0],p[1],1.8+R()*1.6,0,7); vx.fill(); }
+    vx.strokeStyle = 'rgba(165,22,40,.85)'; vx.lineWidth = 2.5; vx.lineCap = 'round';
+    for (let k = 0; k < 6; k++){ let p = near(R,pk,Rr*.25), a = R()*6.283; vx.beginPath(); vx.moveTo(p[0],p[1]); for (let s = 0; s < 8; s++){ a += (R()-.5)*1.4; p = [p[0]+Math.cos(a)*6,p[1]+Math.sin(a)*6]; vx.lineTo(p[0],p[1]); } vx.stroke(); }
+    const wl = pol2(A+3.9,Rr*.14), pl = mk(), px = pl.getContext('2d'); px.strokeStyle = 'rgba(255,255,255,.92)'; px.lineWidth = 3; px.shadowColor = '#fff'; px.shadowBlur = 6; shortLines(px,R,wl,Rr*.24,38,R()*3);
+    const sp = pol2(sa,Rr*1.0);
+    return { base:b, ves:v, pol:pl, ann:[
+      {x:toMM(...nw)[0],y:toMM(...nw)[1],r:Rr*.36/PXMM,l:'Rede atípica'},
+      {x:toMM(...vl)[0],y:toMM(...vl)[1],r:Rr*.3/PXMM,l:'Véu azul-esbranquiçado'},
+      {x:toMM(...sp)[0],y:toMM(...sp)[1],r:1.8*LS,l:'Estrias irregulares'},
+      {x:toMM(...gl)[0],y:toMM(...gl)[1],r:Rr*.3/PXMM,l:'Glóbulos irregulares'},
+      {x:toMM(...wl)[0],y:toMM(...wl)[1],r:Rr*.24/PXMM,l:'Linhas brancas (polarizada)'} ] }; },
+
+  ks(R){ const Rr = 4.5*GPX, rf0 = blobFn(Rr,.1,R), hf = [0,1,2,3,4].map(i => ({a:.03*R(),n:11+i*3,p:R()*6.283}));
+    const rf = t => rf0(t)*(1+hf.reduce((s,q) => s+q.a*Math.sin(q.n*t+q.p),0)), b = mk(), x = b.getContext('2d'), A = R()*6.283;
+    noiseFill(x,R,[[165,122,78],[138,98,60],[112,78,46],[150,110,70]],9,1.5); softMask(x,rf,3);
+    const inside = f => { for (let i = 0; i < 50; i++){ const p = [512+(R()-.5)*2*Rr, 512+(R()-.5)*2*Rr]; if (inBlob(p[0],p[1],rf,f)) return p; } return [512,512]; };
+    const walk = (col, w0, n) => { x.strokeStyle = col; for (let k = 0; k < n; k++){ let p = inside(.95), a = R()*6.283; x.beginPath(); x.moveTo(p[0],p[1]);
+      for (let s = 0, m = 14+R()*16; s < m; s++){ a += (R()-.5)*.7; p = [p[0]+Math.cos(a)*9,p[1]+Math.sin(a)*9]; x.lineTo(p[0],p[1]); } x.lineWidth = w0+R()*6; x.stroke(); } };
+    x.save(); x.globalCompositeOperation = 'source-atop'; x.lineCap = x.lineJoin = 'round'; walk('rgba(205,165,115,.3)',14,26); walk('rgba(70,42,24,.75)',9,42); x.restore();
+    const cm = pol2(A+2.6,Rr*.4);
+    for (let k = 0; k < 16; k++){ const p = k < 12 ? near(R,cm,Rr*.3) : inside(.85), r = 6+R()*9; spot(x,p[0],p[1],r*1.8,'rgba(90,55,30,.5)','rgba(90,55,30,0)');
+      x.fillStyle = '#2e1a10'; x.beginPath(); x.ellipse(p[0],p[1],r,r*(.7+R()*.4),R()*3,0,7); x.fill(); }
+    const mi = pol2(A,Rr*.42), np = mk(), nx = np.getContext('2d');
+    for (let k = 0; k < 20; k++){ const p = k < 14 ? near(R,mi,Rr*.32) : inside(.85), r = 5+R()*8; spot(x,p[0],p[1],r,'rgba(235,228,200,.75)','rgba(235,228,200,0)');
+      spot(nx,p[0],p[1],r*1.6,'rgba(255,253,235,1)','rgba(255,253,235,0)'); nx.fillStyle = 'rgba(255,255,246,.95)'; nx.beginPath(); nx.arc(p[0],p[1],r*.6,0,7); nx.fill(); }
+    const cb = pol2(A+4.4,Rr*.35);
+    return { base:b, np, ann:[
+      {x:toMM(...mi)[0],y:toMM(...mi)[1],r:Rr*.34/PXMM,l:'Cistos tipo milium'},
+      {x:toMM(...cm)[0],y:toMM(...cm)[1],r:Rr*.32/PXMM,l:'Aberturas pseudocomedônicas'},
+      {x:toMM(...cb)[0],y:toMM(...cb)[1],r:Rr*.3/PXMM,l:'Padrão cerebriforme'} ] }; },
+
+  cbc(R){ const Rr = 3.5*GPX, rf = blobFn(Rr,.12,R), b = mk(), x = b.getContext('2d'), A = R()*6.283;
+    noiseFill(x,R,[[236,178,172],[226,155,152],[242,205,198],[230,170,165]],6,1.3); softMask(x,rf,26);
+    const ne = pol2(A,Rr*.45);
+    for (let k = 0; k < 6; k++){ const p = near(R,ne,Rr*.3), rx = 22+R()*18; x.save(); x.translate(p[0],p[1]); x.rotate(R()*3); x.scale(1,.6+R()*.3);
+      spot(x,0,0,rx,'rgba(62,78,104,.92)','rgba(100,118,145,0)'); x.restore(); }
+    for (let k = 0; k < 2; k++){ const a = A+.5+k*.35, p = pol2(a,rf(a)*.86); x.save(); x.filter = 'blur(3px)'; x.fillStyle = 'rgba(85,82,98,.85)';
+      for (let j = 0; j < 3; j++){ x.beginPath(); x.arc(p[0]+(R()-.5)*26,p[1]+(R()-.5)*26,12+R()*8,0,7); x.fill(); } x.restore(); }
+    const u = pol2(A+3.2,Rr*.35); x.save(); x.filter = 'blur(3px)'; const gu = x.createRadialGradient(u[0],u[1],0,u[0],u[1],60);
+    gu.addColorStop(0,'#4a140c'); gu.addColorStop(1,'#8c3a1c'); x.fillStyle = gu; blobPath(x,u[0],u[1],blobFn(50,.3,R)); x.fill(); x.restore();
+    for (let k = 0; k < 20; k++){ const p = near(R,u,48); x.fillStyle = 'rgba(130,64,22,.8)'; x.beginPath(); x.arc(p[0],p[1],2+R()*4,0,7); x.fill(); }
+    const v = mk(), vx = v.getContext('2d'); vx.save(); blobPath(vx,512,512,t => rf(t)*1.08); vx.clip(); vx.lineCap = 'round'; vx.lineJoin = 'round';
+    const branch = (x0, y0, a, w, len, d) => { if (d <= 0 || w < .6) return; let px = x0, py = y0; const st = Math.max(2, len/10|0); vx.beginPath(); vx.moveTo(px,py);
+      for (let s = 0; s < st; s++){ a += (R()-.5)*.25; px += Math.cos(a)*len/st; py += Math.sin(a)*len/st; vx.lineTo(px,py); }
+      vx.strokeStyle = d > 3 ? 'rgba(150,10,32,.95)' : 'rgba(186,24,46,.9)'; vx.lineWidth = w; vx.stroke();
+      const n = R() < .8 ? 2 : 1; for (let i = 0; i < n; i++) branch(px,py,a+(i?1:-1)*(.35+R()*.45),w*.68,len*(.65+R()*.2),d-1); };
+    let tree0 = null;
+    for (let t = 0; t < 4; t++){ const a = A+1.6+t*1.1, p = pol2(a,rf(a)*.9); if (!tree0) tree0 = pol2(a,rf(a)*.6); branch(p[0],p[1],a+Math.PI+(R()-.5)*.6,6,80,5); }
+    vx.restore();
+    const wp = pol2(A+4.4,Rr*.3), pl = mk(), px = pl.getContext('2d'); px.strokeStyle = 'rgba(255,255,255,.78)'; px.lineCap = 'round'; px.shadowColor = '#fff'; px.shadowBlur = 8;
+    for (let k = 0; k < 10; k++){ let p = near(R,wp,Rr*.25), a = R()*6.283; px.lineWidth = 5+R()*4; px.beginPath(); px.moveTo(p[0],p[1]); for (let s = 0; s < 4; s++){ a += (R()-.5)*.5; p = [p[0]+Math.cos(a)*8,p[1]+Math.sin(a)*8]; px.lineTo(p[0],p[1]); } px.stroke(); }
+    spot(px,wp[0],wp[1],30,'rgba(255,255,255,.6)','rgba(255,255,255,0)');
+    return { base:b, ves:v, pol:pl, ann:[
+      {x:toMM(...tree0)[0],y:toMM(...tree0)[1],r:1.3*LS,l:'Vasos arboriformes'},
+      {x:toMM(...ne)[0],y:toMM(...ne)[1],r:Rr*.34/PXMM,l:'Ninhos azul-acinzentados'},
+      {x:toMM(...u)[0],y:toMM(...u)[1],r:1.0*LS,l:'Ulceração'},
+      {x:toMM(...wp)[0],y:toMM(...wp)[1],r:Rr*.26/PXMM,l:'Estruturas brancas (polarizada)'} ] }; },
+
+  hem(R){ const Rr = 2*GPX, rf = blobFn(Rr,.05,R), b = mk(), x = b.getContext('2d'), cols = ['#a3112c','#7f0e30','#b81d36','#5f1037','#c22a3f'];
+    x.fillStyle = 'rgb(222,168,178)'; blobPath(x,512,512,t => rf(t)*1.05); x.fill();
+    x.save(); blobPath(x,512,512,rf); x.clip(); const sp = 23;
+    for (let gy = 512-Rr-sp, row = 0; gy < 512+Rr+sp; gy += sp*.87, row++) for (let gx = 512-Rr-sp+(row%2)*sp/2; gx < 512+Rr+sp; gx += sp){
+      const p = [gx+(R()-.5)*5, gy+(R()-.5)*5]; if (!inBlob(p[0],p[1],rf,.98)) continue; const r = sp*.43*(1+(R()-.5)*.3), c = cols[R()*cols.length|0];
+      x.fillStyle = c; x.beginPath(); x.ellipse(p[0],p[1],r,r*(.8+R()*.3),R()*3,0,7); x.fill(); spot(x,p[0]-r*.25,p[1]-r*.25,r*.5,'rgba(255,120,140,.25)','rgba(255,120,140,0)'); }
+    x.restore(); softMask(x,t => rf(t)*1.05,6);
+    return { base:b, ann:[{x:0,y:0,r:Rr/PXMM+.3,l:'Lacunas vermelho-arroxeadas'}] }; },
+
+  df(R){ const Rr = 3*GPX, rf = blobFn(Rr,.08,R), b = mk(), x = b.getContext('2d');
+    noiseFill(x,R,[[184,134,98],[168,118,84],[190,145,108]],6,1.2); softMask(x,rf,22);
+    const n = netLayer(R,{sp:18,hole:.38,hv:.15,jit:.35,col:'rgba(105,62,38,.8)'}); radialFade(n,512,512,Rr*.6,Rr);
+    const nc = n.getContext('2d'); nc.save(); nc.globalCompositeOperation = 'destination-out'; spot(nc,512,512,Rr*.55,'rgba(0,0,0,1)','rgba(0,0,0,0)'); nc.restore(); atop(x,n);
+    const o = [(R()-.5)*30,(R()-.5)*30]; x.save(); x.filter = 'blur(7px)'; x.fillStyle = 'rgba(246,238,232,.93)'; blobPath(x,512+o[0],512+o[1],blobFn(Rr*.42,.25,R)); x.fill(); x.restore();
+    const v = mk(), vx = v.getContext('2d'); vx.fillStyle = 'rgba(200,60,72,.6)'; for (let k = 0; k < 9; k++){ const p = near(R,[512,512],Rr*.3); vx.beginPath(); vx.arc(p[0],p[1],1.5+R(),0,7); vx.fill(); }
+    const pl = mk(), px = pl.getContext('2d'); px.strokeStyle = 'rgba(255,255,255,.85)'; px.lineWidth = 3; px.shadowColor = '#fff'; px.shadowBlur = 5; shortLines(px,R,[512+o[0],512+o[1]],Rr*.3,26,R()*3);
+    return { base:b, ves:v, pol:pl, ann:[{x:o[0]/PXMM,y:-o[1]/PXMM,r:Rr*.42/PXMM,l:'Área branca central'},{x:0,y:0,r:Rr/PXMM+.3,l:'Rede delicada periférica'}] }; }
+};
+function genHair(R){ const c = mk(), x = c.getContext('2d'); x.lineCap = 'round';
+  for (let i = 0; i < 9; i++){ let px = R()*TEX, py = R()*TEX, a = R()*6.283; const len = (3+R()*6)*PXMM/2;
+    x.strokeStyle = `rgba(${40+R()*30|0},${28+R()*20|0},20,.92)`; x.lineWidth = 2.2+R(); x.beginPath(); x.moveTo(px,py);
+    for (let s = 0; s < len; s += 6){ a += (R()-.5)*.12; px += Math.cos(a)*6; py += Math.sin(a)*6; x.lineTo(px,py); } x.stroke(); }
+  return c; }
+function genSkin(R){ const N = 512, nc = noise(R,4), n1 = noise(R,40), n2 = noise(R,80), c = mk(N), x = c.getContext('2d'), im = x.createImageData(N,N);
+  for (let y = 0; y < N; y++) for (let i = 0; i < N; i++){
+    const col = nc(i/N*4, y/N*4), r1 = 1-Math.abs(2*n1(i/N*40,y/N*40)-1), r2 = 1-Math.abs(2*n2(i/N*80,y/N*80)-1);
+    const f = clamp((r1-.88)/.1,0,1)*.09 + clamp((r2-.92)/.07,0,1)*.04, k = (y*N+i)*4, s = 1-f, w = (col-.5)*16;
+    im.data[k] = (226+w)*s; im.data[k+1] = (174+w*.8)*s - f*20; im.data[k+2] = (150+w*.6)*s - f*20; im.data[k+3] = 255; }
+  x.putImageData(im,0,0);
+  for (let k = 0; k < 40; k++){ const px = R()*N, py = R()*N, r = 2.5+R()*2;
+    for (const dx of [-N,0,N]) for (const dy of [-N,0,N]){ spot(x,px+dx,py+dy,r*1.8,'rgba(150,100,80,.22)','rgba(150,100,80,0)'); spot(x,px+dx,py+dy,r,'rgba(250,228,214,.55)','rgba(250,228,214,0)'); } }
+  return c; }
+function genMacro(g){ const c = mk(256), x = c.getContext('2d'); x.filter = 'blur(1.5px)'; x.drawImage(g.base,0,0,256,256); if (g.ves) x.drawImage(g.ves,0,0,256,256); return c; }
+
+/* ============ renderizador e cena ============ */
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.xr.enabled = true;
+const scene = new THREE.Scene();
+const BG = new THREE.Color('#e6ebec'); scene.background = BG;
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, .01, 50);
+camera.position.set(.2,1.5,1.25);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0,1.2,-.9); controls.enableDamping = true; controls.minDistance = .06; controls.maxDistance = 5; controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb59f90, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(1.5,3,2); scene.add(key);
+const fill = new THREE.DirectionalLight(0xdfe9ff, .6); fill.position.set(-2,2,-1); scene.add(fill);
+const back = new THREE.DirectionalLight(0xffffff, .6); back.position.set(0,2,-3.5); scene.add(back);
+
+const room = new THREE.Group(); scene.add(room);
+const MAT = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness:.7, ...o });
+function ctex(w, h, draw, rep){ const c = mk(w,h); draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (rep){ t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); } return t; }
+function bx(w, h, d, mat, x, y, z, p = room){ const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat); m.position.set(x,y,z); p.add(m); return m; }
+function cy(rt, rb, h, mat, x, y, z, p = room, seg = 24){ const m = new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg), mat); m.position.set(x,y,z); p.add(m); return m; }
+function beam(a, b, r, mat, p = room){ const d = new THREE.Vector3().subVectors(b,a), m = new THREE.Mesh(new THREE.CylinderGeometry(r,r,d.length(),12), mat);
+  m.position.copy(a).addScaledVector(d,.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize()); p.add(m); return m; }
+function plane(w, h, mat, x, y, z, ry = 0, p = room){ const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), mat); m.position.set(x,y,z); m.rotation.y = ry; p.add(m); return m; }
+function poster(draw, w, h){ return new THREE.MeshStandardMaterial({ map:ctex(Math.round(w*1000), Math.round(h*1000), draw), roughness:.8 }); }
+let monitorTex = null;
+function buildClinic(){
+  const X = 3, Z0 = -3, Z1 = 2.5, HH = 2.8;
+  // piso vinílico
+  const floorTex = ctex(1024,1024,(x,w,h) => { const R = rng(11); x.fillStyle = '#d9d3c9'; x.fillRect(0,0,w,h);
+    for (let r = 0; r < 8; r++){ const off = (r%2)*256 + R()*80; for (let c = -1; c < 3; c++){ const px = off + c*512, py = r*128;
+      x.fillStyle = `hsl(36,${12+R()*6}%,${80+R()*6}%)`; x.fillRect(px+2,py+2,508,124);
+      x.strokeStyle = 'rgba(120,105,90,.12)'; x.lineWidth = 1; for (let k = 0; k < 6; k++){ x.beginPath(); const yy = py+10+R()*108; x.moveTo(px,yy); x.bezierCurveTo(px+170,yy+R()*8-4,px+340,yy+R()*8-4,px+510,yy); x.stroke(); } } } }, [3,3]);
+  const floor = plane(2*X, Z1-Z0, MAT('#ffffff',{map:floorTex, roughness:.55}), 0, 0, (Z0+Z1)/2); floor.rotation.x = -Math.PI/2;
+  const ceil = plane(2*X, Z1-Z0, MAT('#fafafa',{roughness:1}), 0, HH, (Z0+Z1)/2); ceil.rotation.x = Math.PI/2;
+  for (const z of [-1.2, .9]){ bx(1.2,.02,.6, new THREE.MeshBasicMaterial({color:'#ffffff'}), 0, HH-.011, z); }
+  // paredes, rodapé e lambri
+  const wall = MAT('#f4f6f5',{roughness:.95}), wain = MAT('#d6e7e3',{roughness:.8}), rail = MAT('#1fb39f',{roughness:.5}), base = MAT('#b9c6c4');
+  const walls = [[2*X,0,Z0+.001,0],[2*X,0,Z1-.001,Math.PI],[Z1-Z0,-X+.001,(Z0+Z1)/2,Math.PI/2],[Z1-Z0,X-.001,(Z0+Z1)/2,-Math.PI/2]];
+  for (const [w,x,z,ry] of walls){ plane(w,HH,wall,x,HH/2,z,ry); const n = new THREE.Vector3(Math.sin(ry),0,Math.cos(ry));
+    const wb = plane(w,.95,wain,x+n.x*.004,.475,z+n.z*.004,ry); const rl = plane(w,.05,rail,x+n.x*.006,.97,z+n.z*.006,ry); const bb = plane(w,.1,base,x+n.x*.008,.05,z+n.z*.008,ry); }
+  // janela com persiana (parede esquerda)
+  const sky = ctex(512,512,(x,w,h) => { const g = x.createLinearGradient(0,0,0,h); g.addColorStop(0,'#bfe3f5'); g.addColorStop(.7,'#eaf6fb'); g.addColorStop(1,'#d7ecd2'); x.fillStyle = g; x.fillRect(0,0,w,h);
+    const R = rng(4); for (let i = 0; i < 26; i++){ spot(x,R()*w,h*.75+R()*h*.3,40+R()*70,'rgba(110,160,110,.55)','rgba(110,160,110,0)'); } });
+  const win = new THREE.Group(); win.position.set(-X+.01,1.55,-.7); win.rotation.y = Math.PI/2; room.add(win);
+  plane(1.6,1.15,new THREE.MeshBasicMaterial({map:sky, toneMapped:false}),0,0,0,0,win);
+  const frm = MAT('#ffffff',{roughness:.4}); bx(1.7,.06,.06,frm,0,.6,.02,win); bx(1.7,.06,.06,frm,0,-.6,.02,win); bx(.06,1.26,.06,frm,-.82,0,.02,win); bx(.06,1.26,.06,frm,.82,0,.02,win); bx(.04,1.2,.04,frm,0,0,.02,win);
+  bx(1.8,.04,.18,frm,0,-.64,.08,win);
+  const slat = MAT('#f2f2ef',{roughness:.6}); for (let i = 0; i < 13; i++){ const s = bx(1.62,.035,.004,slat,0,.55-i*.042,.06,win); s.rotation.x = -.9; }
+  // maca de exame encostada na parede esquerda
+  const couch = new THREE.Group(); couch.position.set(-2.4,0,.7); room.add(couch);
+  bx(.62,.56,1.6,MAT('#eef2f1',{roughness:.5}),0,.28,0,couch);
+  for (const zz of [-.4,0,.4]) bx(.005,.4,.36,MAT('#c9d3d2'),.311,.3,zz,couch);
+  const pad = MAT('#2f7f77',{roughness:.45}); bx(.68,.1,1.25,pad,0,.61,.3,couch);
+  const back = bx(.68,.09,.7,pad,0,.8,-.56,couch); back.rotation.x = -.6;
+  bx(.52,.004,1.2,MAT('#ffffff',{roughness:.9}),0,.662,.3,couch);
+  const roll = new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,.56,20), MAT('#ffffff',{roughness:.9})); roll.rotation.z = Math.PI/2; roll.position.set(0,.6,.98); couch.add(roll);
+  bx(.42,.18,.32,MAT('#c9d4d3'),.55,.09,.2,couch); bx(.42,.02,.32,MAT('#3a4a49'),.55,.185,.2,couch);
+  // cortina de privacidade
+  const steel = MAT('#c4cbcc',{metalness:.6, roughness:.35});
+  beam(new THREE.Vector3(-1.85,2.6,-.6), new THREE.Vector3(-1.85,2.6,2.2), .012, steel);
+  const cg = new THREE.PlaneGeometry(1.3,2.1,40,1), cp = cg.attributes.position; for (let i = 0; i < cp.count; i++) cp.setZ(i, Math.sin(cp.getX(i)*28)*.035); cg.computeVertexNormals();
+  const curtain = new THREE.Mesh(cg, MAT('#bfe0da',{roughness:.9, side:THREE.DoubleSide})); curtain.position.set(-1.85,1.52,1.45); curtain.rotation.y = Math.PI/2; room.add(curtain);
+  // pia (fundo esquerdo)
+  const sink = new THREE.Group(); sink.position.set(-2.1,0,-2.7); room.add(sink);
+  bx(1.1,.84,.55,MAT('#eef2f1',{roughness:.5}),0,.42,0,sink); bx(1.14,.04,.6,MAT('#d9dcdc',{roughness:.3}),0,.86,0,sink);
+  bx(.42,.02,.32,MAT('#aeb6b7',{roughness:.2, metalness:.4}),0,.875,.03,sink);
+  cy(.012,.012,.22,steel,0,.98,-.2,sink); beam(new THREE.Vector3(0,1.08,-.2), new THREE.Vector3(0,1.08,-.05), .01, steel, sink);
+  bx(.3,.38,.12,MAT('#ffffff',{roughness:.4}),.38,1.4,-.21,sink); bx(.32,.22,.01,MAT('#9fb7b4',{roughness:.1, metalness:.5}),-.1,1.5,-.27,sink).scale.set(2,2,1);
+  cy(.03,.03,.16,MAT('#1fb39f'),.42,.96,.1,sink); cy(.012,.012,.04,MAT('#ffffff'),.42,1.06,.1,sink);
+  // armário e bancada (fundo direito)
+  const cab = new THREE.Group(); cab.position.set(1.9,0,-2.72); room.add(cab);
+  const white = MAT('#f3f5f4',{roughness:.45}), handle = MAT('#8a9596',{metalness:.6, roughness:.3});
+  bx(1.3,.88,.5,white,0,.44,0,cab); bx(1.34,.04,.54,MAT('#e7e1d6',{roughness:.5}),0,.9,0,cab);
+  for (let i = 0; i < 3; i++){ bx(1.26,.004,.002,MAT('#c9d0cf'),0,.3+i*.2,.251,cab); bx(.14,.015,.02,handle,0,.4+i*.2-.1+.1,.26,cab); }
+  bx(1.3,.62,.34,white,0,2.0,-.08,cab); bx(.002,.6,.002,MAT('#c9d0cf'),0,2.0,.091,cab); bx(.015,.12,.02,handle,-.05,1.82,.1,cab); bx(.015,.12,.02,handle,.05,1.82,.1,cab);
+  bx(.22,.1,.12,MAT('#4f7fd6'),-.4,.97,0,cab); bx(.22,.1,.12,MAT('#9a6fd1'),-.15,.97,0,cab); bx(.22,.1,.12,MAT('#4f7fd6'),-.4,1.07,0,cab);
+  cy(.035,.035,.18,MAT('#e9f1ef',{roughness:.3}),.25,1.01,0,cab); cy(.01,.01,.05,MAT('#1fb39f'),.25,1.12,0,cab);
+  // carrinho com dermatoscópio de mesa
+  bx(.2,.06,.14,MAT('#22272b'),.48,.95,.05,cab); cy(.022,.022,.03,MAT('#22272b'),.48,1.0,.05,cab);
+  // mesa do médico com computador (parede direita)
+  const desk = new THREE.Group(); desk.position.set(2.55,0,-.6); desk.rotation.y = Math.PI/2; room.add(desk);
+  const wood = MAT('#e3dccf',{roughness:.5}), dark = MAT('#2a3133',{roughness:.5});
+  bx(1.4,.04,.7,wood,0,.74,0,desk); for (const sx of [-.66,.66]) bx(.04,.72,.64,MAT('#d7dede'),sx,.36,0,desk);
+  bx(.45,.6,.62,white,.45,.3,0,desk);
+  cy(.1,.1,.01,dark,0,.765,.18,desk,24); cy(.015,.015,.2,dark,0,.86,.18,desk);
+  bx(.66,.4,.03,dark,0,1.08,.17,desk);
+  monitorTex = ctex(1024,620,(x,w,h) => { x.fillStyle = '#0d1b1c'; x.fillRect(0,0,w,h); });
+  const scr = plane(.62,.36,new THREE.MeshBasicMaterial({map:monitorTex, toneMapped:false}),0,1.08,.152,Math.PI,desk); scr.rotation.y = Math.PI;
+  bx(.45,.02,.15,MAT('#e9ecec'),0,.77,-.08,desk); bx(.06,.02,.1,MAT('#e9ecec'),.32,.77,-.06,desk);
+  const chair = new THREE.Group(); chair.position.set(0,0,-.55); desk.add(chair);
+  cy(.3,.3,.02,dark,0,.04,0,chair,5); cy(.025,.025,.42,steel,0,.25,0,chair); cy(.24,.24,.08,MAT('#2f7f77'),0,.48,0,chair,32);
+  bx(.42,.42,.06,MAT('#2f7f77'),0,.82,-.22,chair); beam(new THREE.Vector3(0,.5,-.2), new THREE.Vector3(0,.62,-.22), .015, steel, chair);
+  // mocho (banquinho do médico) e luminária de exame com lupa
+  cy(.22,.22,.02,dark,1.35,.04,-1.9,room,5); cy(.02,.02,.5,steel,1.35,.3,-1.9); cy(.19,.19,.07,MAT('#2f7f77'),1.35,.58,-1.9,room,32);
+  const lampBase = new THREE.Vector3(-.8,0,-1.6), pole = new THREE.Vector3(-.8,1.55,-1.6), head = new THREE.Vector3(-.5,1.72,-1.32);
+  cy(.26,.26,.03,MAT('#d0d6d6',{roughness:.4}),lampBase.x,.02,lampBase.z,room,5); beam(lampBase, pole, .016, steel); beam(pole, head, .012, steel);
+  const lh = new THREE.Group(); lh.position.copy(head); lh.lookAt(0,1.2,-.9); room.add(lh);
+  const ringM = new THREE.Mesh(new THREE.TorusGeometry(.11,.025,16,48), MAT('#f6f7f7',{roughness:.3})); lh.add(ringM);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(.09,40), new THREE.MeshStandardMaterial({color:'#bfe0f0', transparent:true, opacity:.35, roughness:.05, metalness:.2})); lh.add(glass);
+  const leds = new THREE.Mesh(new THREE.TorusGeometry(.11,.008,8,48), new THREE.MeshBasicMaterial({color:'#fffbe8'})); leds.position.z = .02; lh.add(leds);
+  // quadros didáticos na parede do fundo
+  const abcde = poster((x,w,h) => { x.fillStyle = '#ffffff'; x.fillRect(0,0,w,h); x.fillStyle = '#0f2422'; x.font = `700 58px ${FONT}`; x.fillText('ABCDE do melanoma',40,90);
+    x.fillStyle = '#1fb39f'; x.fillRect(40,112,120,8);
+    const rows = [['A','Assimetria'],['B','Bordas irregulares'],['C','Cores variadas'],['D','Diâmetro maior que 6 mm'],['E','Evolução: mudou?']];
+    rows.forEach(([l,t],i) => { const y = 200+i*150; x.fillStyle = '#ff7a59'; x.beginPath(); x.arc(95,y,52,0,7); x.fill(); x.fillStyle = '#fff'; x.font = `700 60px ${FONT}`; x.textAlign = 'center'; x.fillText(l,95,y+21); x.textAlign = 'left';
+      x.fillStyle = '#0f2422'; x.font = `600 40px ${FONT}`; x.fillText(t,175,y+14); const R = rng(i+3);
+      x.fillStyle = `rgb(${110-i*8},${70-i*6},${45})`; x.beginPath(); for (let k = 0; k <= 40; k++){ const a = k/40*6.283, r = 34*(1+(i===0||i===1 ? .35 : .08)*Math.sin(a*(i===1?7:2)+R()*2)); x.lineTo(650+Math.cos(a)*r*(i===0?1.3:1), y+Math.sin(a)*r); } x.fill();
+      if (i===2){ x.fillStyle = '#2b1a12'; x.beginPath(); x.arc(640,y-8,14,0,7); x.fill(); x.fillStyle = '#7c8cab'; x.beginPath(); x.arc(664,y+10,13,0,7); x.fill(); } }); }, .75, 1.0);
+  plane(.75,1.0,abcde,-1.2,1.65,Z0+.03); bx(.79,1.04,.02,MAT('#2a3133'),-1.2,1.65,Z0+.01);
+  const fitz = poster((x,w,h) => { x.fillStyle = '#ffffff'; x.fillRect(0,0,w,h); x.fillStyle = '#0f2422'; x.font = `700 54px ${FONT}`; x.fillText('Fototipos de Fitzpatrick',40,90);
+    x.fillStyle = '#1fb39f'; x.fillRect(40,112,120,8);
+    const t = [['I','#f6dccb','sempre queima, nunca bronzeia'],['II','#eecbb0','queima fácil, bronzeia pouco'],['III','#dcae8a','queima e bronzeia moderadamente'],['IV','#bf8a62','queima pouco, bronzeia fácil'],['V','#8d5b3c','raramente queima'],['VI','#55331f','nunca queima']];
+    t.forEach(([n,c,d],i) => { const y = 160+i*135; x.fillStyle = c; x.beginPath(); x.roundRect(40,y,140,100,18); x.fill();
+      x.fillStyle = '#0f2422'; x.font = `700 44px ${FONT}`; x.fillText('Tipo '+n,210,y+48); x.font = `400 32px ${FONT}`; x.fillStyle = '#4a5c5a'; x.fillText(d,210,y+88); }); }, .75, 1.0);
+  plane(.75,1.0,fitz,1.0,1.65,Z0+.03); bx(.79,1.04,.02,MAT('#2a3133'),1.0,1.65,Z0+.01);
+  const sign = poster((x,w,h) => { x.fillStyle = '#0f2422'; x.fillRect(0,0,w,h); x.fillStyle = '#e8f3f1'; x.font = `600 64px ${FONT}`; x.textAlign = 'center'; x.fillText('Dermatologia · Sala de dermatoscopia',w/2,h/2+22); }, 1.3, .16);
+  plane(1.3,.16,sign,-.1,2.42,Z0+.012);
+  // relógio (parede direita)
+  const clockTex = ctex(256,256,(x) => { x.fillStyle = '#fff'; x.beginPath(); x.arc(128,128,124,0,7); x.fill(); x.strokeStyle = '#2a3133'; x.lineWidth = 10; x.stroke();
+    for (let i = 0; i < 12; i++){ const a = i/12*6.283; x.lineWidth = 6; x.beginPath(); x.moveTo(128+Math.cos(a)*96,128+Math.sin(a)*96); x.lineTo(128+Math.cos(a)*110,128+Math.sin(a)*110); x.stroke(); }
+    x.lineCap = 'round'; x.lineWidth = 8; x.beginPath(); x.moveTo(128,128); x.lineTo(128+52,128-30); x.stroke(); x.lineWidth = 5; x.beginPath(); x.moveTo(128,128); x.lineTo(128-10,128-90); x.stroke(); });
+  const clock = new THREE.Mesh(new THREE.CircleGeometry(.16,48), new THREE.MeshStandardMaterial({map:clockTex, roughness:.4})); clock.position.set(X-.012,2.2,.3); clock.rotation.y = -Math.PI/2; room.add(clock);
+  // planta no canto
+  cy(.17,.13,.38,MAT('#e9e4da',{roughness:.6}),2.6,.19,-2.55); const leaf = MAT('#4f8a5b',{roughness:.6}); const R = rng(21);
+  for (let i = 0; i < 16; i++){ const l = new THREE.Mesh(new THREE.SphereGeometry(.06,12,8), leaf); l.scale.set(.5,2.6+R(),.25); const a = R()*6.283, t = .25+R()*.5;
+    l.position.set(2.6+Math.cos(a)*.08, .55+R()*.25, -2.55+Math.sin(a)*.08); l.rotation.set(Math.sin(a)*t,a,Math.cos(a)*t); room.add(l); }
+}
+function updateMonitor(){ if (!monitorTex) return; const c = monitorTex.image, x = c.getContext('2d'), w = c.width, h = c.height;
+  x.fillStyle = '#0d1b1c'; x.fillRect(0,0,w,h); x.fillStyle = '#1fb39f'; x.fillRect(0,0,w,64); x.fillStyle = '#04211d'; x.font = `700 34px ${FONT}`; x.fillText('Dermatoscopia digital · mapeamento',24,44);
+  lesions.forEach((L,i) => { const cx = 40+(i%3)*325, cyy = 92+Math.floor(i/3)*262, s = 220;
+    x.save(); x.beginPath(); x.arc(cx+s/2,cyy+s/2,s/2,0,7); x.clip(); x.drawImage(skinTex,cx,cyy,s,s); x.drawImage(L.g.base,cx-s*.25,cyy-s*.25,s*1.5,s*1.5); x.restore();
+    x.fillStyle = '#e8f3f1'; x.font = `600 26px ${FONT}`; x.fillText(`Lesão ${i+1}`,cx+232,cyy+90); x.fillStyle = '#9cc2bb'; x.font = `400 22px ${FONT}`; x.fillText(L.site.nome.split(' ')[0],cx+232,cyy+124); });
+  monitorTex.needsUpdate = true; }
+
+const patient = new THREE.Group(); patient.position.set(0,0,-.9); scene.add(patient);
+{ const base = new THREE.Mesh(new THREE.CylinderGeometry(.42,.44,.04,48), new THREE.MeshStandardMaterial({color:'#9fb4b0', roughness:.6})); base.position.y = .02; patient.add(base);
+  const sc = mk(128), sx = sc.getContext('2d'); spot(sx,64,64,64,'rgba(0,0,0,.35)','rgba(0,0,0,0)');
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(.7,.7), new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sc), transparent:true, depthWrite:false}));
+  sh.rotation.x = -Math.PI/2; sh.position.y = .041; patient.add(sh); }
+const body = new THREE.Group(); patient.add(body);
+let bodyMeshes = [];
+const skinMat = new THREE.MeshStandardMaterial({ color:'#d6a387', roughness:.62 });
+function lathe(pts, sx = 1, sz = 1){ const g = new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0],p[1])), 56); g.scale(sx,1,sz); g.computeVertexNormals(); return g; }
+function buildMannequin(){
+  const add = (g, p, r) => { const m = new THREE.Mesh(g, skinMat); if (p) m.position.set(...p); if (r) m.rotation.set(...r); body.add(m); return m; };
+  add(lathe([[0,.8],[.1,.805],[.16,.84],[.175,.9],[.165,.97],[.145,1.04],[.15,1.12],[.168,1.22],[.178,1.32],[.182,1.38],[.16,1.43],[.11,1.47],[.06,1.5],[.052,1.54],[.054,1.6],[0,1.61]],1,.62));
+  const head = new THREE.SphereGeometry(.1,48,32); head.scale(.85,1.12,.95); add(head,[0,1.68,.01]);
+  const nose = new THREE.SphereGeometry(.018,16,12); nose.scale(.8,1.2,1); add(nose,[0,1.67,.1]);
+  for (const s of [-1,1]){
+    add(lathe([[0,.03],[.035,.035],[.04,.08],[.05,.2],[.058,.31],[.05,.42],[.052,.48],[.07,.6],[.085,.72],[.09,.82],[.06,.88],[0,.89]],1,.92),[s*.088,0,0]);
+    const foot = new THREE.CapsuleGeometry(.035,.14,6,16); foot.rotateX(Math.PI/2); foot.scale(1,.6,1); add(foot,[s*.088,.03,.045]);
+    const ag = lathe([[0,0],[.03,.005],[.032,.05],[.04,.2],[.036,.26],[.045,.36],[.05,.48],[.048,.55],[0,.6]]); ag.translate(0,-.6,0);
+    const arm = add(ag,[s*.205,1.43,0],[0,0,s*.1]);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(.04,24,16).scale(.7,1.5,.45), skinMat); hand.position.y = -.66; arm.add(hand);
+  }
+  collectBody();
+}
+function collectBody(){ bodyMeshes = []; body.traverse(o => { if (o.isMesh){ bodyMeshes.push(o); if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); } }); }
+
+/* corte da pele: cor × profundidade */
+const section = new THREE.Group(); section.position.set(-1.1,0,-.45); section.rotation.y = .75; scene.add(section);
+function label(text, { size = 44, color = '#0f2422', bg = 'rgba(255,255,255,.94)', h = .03 } = {}){
+  const c = mk(8,8); let x = c.getContext('2d'); x.font = `600 ${size}px ${FONT}`; const w = Math.ceil(x.measureText(text).width) + size;
+  c.width = w; c.height = size*1.6; x = c.getContext('2d'); x.fillStyle = bg; x.beginPath(); x.roundRect(0,0,c.width,c.height,size*.4); x.fill();
+  x.font = `600 ${size}px ${FONT}`; x.fillStyle = color; x.textBaseline = 'middle'; x.fillText(text,size/2,c.height/2+2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map:t, toneMapped:false })); s.scale.set(h*c.width/c.height,h,1); return s; }
+function buildSection(){
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(.13,.16,.95,32), new THREE.MeshStandardMaterial({color:'#9fb4b0', roughness:.6})); ped.position.y = .475; section.add(ped);
+  const W = .34, D = .14; let y = .95; const layers = [['Hipoderme',.05,'#f1d98a'],['Derme',.08,'#f0c4bd'],['Epiderme',.03,'#e5b496'],['Camada córnea',.006,'#efe3cc']];
+  const tops = {};
+  for (const [n,h,c] of layers){ const m = new THREE.Mesh(new THREE.BoxGeometry(W,h,D), new THREE.MeshStandardMaterial({color:c, roughness:.8})); m.position.y = y+h/2; section.add(m);
+    const l = label(n,{h:.022}); l.position.set(-W/2-.075,y+h/2,0); section.add(l); tops[n] = [y, y+h]; y += h; }
+  const fat = new THREE.MeshStandardMaterial({color:'#f7e6a8', roughness:.7});
+  for (let i = 0; i < 14; i++){ const s = new THREE.Mesh(new THREE.SphereGeometry(.014,12,8), fat); s.position.set(-W/2+.02+i*.022, .95+.025, D/2-.004); s.scale.z = .3; section.add(s); }
+  const mel = new THREE.MeshStandardMaterial({color:'#3b2114', roughness:.5}); const R = rng(7);
+  const cols = [[-.11,(tops['Camada córnea'][0]+tops['Camada córnea'][1])/2,.003,'#1d1512','Preto','pigmento na camada córnea'],
+                [0,tops['Epiderme'][0]+.002,.004,'#7a4a2c','Marrom','na junção dermoepidérmica'],
+                [.11,tops['Derme'][0]+.035,.012,'#71809a','Azul-acinzentado','na derme (efeito Tyndall)']];
+  for (const [cx,cy,spread,col,name,where] of cols){
+    for (let i = 0; i < 14; i++){ const s = new THREE.Mesh(new THREE.SphereGeometry(.0035,8,6), mel); s.position.set(cx+(R()-.5)*.05, cy+(R()-.5)*spread, D/2+.001); section.add(s); }
+    const sw = new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,.006,32), new THREE.MeshStandardMaterial({color:col, roughness:.4})); sw.position.set(cx,y+.05,0); section.add(sw);
+    const l1 = label(name,{h:.022}); l1.position.set(cx,y+.085,0); section.add(l1);
+    const l2 = label(where,{h:.014,size:36}); l2.position.set(cx,y+.112,0); section.add(l2); }
+  const t = label('Cor na dermatoscopia × profundidade do pigmento',{h:.026,bg:'rgba(15,36,34,.94)',color:'#e8f3f1'}); t.position.set(0,y+.16,0); section.add(t);
+}
+
+/* dermatoscópio virtual */
+const lensCanvas = $('lens'), lctx = lensCanvas.getContext('2d');
+const lensTex = new THREE.CanvasTexture(lensCanvas); lensTex.colorSpace = THREE.SRGBColorSpace;
+const TIPZ = -.0115, SCOPE_BASEZ = -.075;
+const scope = new THREE.Group(); scope.visible = false; scene.add(scope);
+const scopeProc = new THREE.Group(); scope.add(scopeProc);
+{ const dark = new THREE.MeshStandardMaterial({color:'#22272b', roughness:.45, metalness:.3});
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(.015,.017,.12,24), dark); handle.rotation.x = Math.PI/2; handle.position.z = .075; scopeProc.add(handle);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(.026,.026,.022,40), dark); head.rotation.x = Math.PI/2; scopeProc.add(head);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(.021,40), new THREE.MeshStandardMaterial({color:'#24404c', metalness:.9, roughness:.05, transparent:true, opacity:.7}));
+  glass.position.z = -.0112; glass.rotation.y = Math.PI; scopeProc.add(glass);
+  const led = new THREE.Mesh(new THREE.TorusGeometry(.0235,.0015,8,48), new THREE.MeshBasicMaterial({color:'#fff6e0'})); led.position.z = -.0113; scopeProc.add(led); }
+const screenMount = new THREE.Group(); screenMount.position.set(0,.058,.02); screenMount.rotation.x = -.5; scope.add(screenMount);
+{ const dark = new THREE.MeshStandardMaterial({color:'#15191b', roughness:.5});
+  screenMount.add(new THREE.Mesh(new THREE.BoxGeometry(.076,.076,.006), dark));
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.07,.07), new THREE.MeshBasicMaterial({map:lensTex, transparent:true, toneMapped:false})); scr.position.z = .0031; screenMount.add(scr);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(.01,.04,.01), dark); arm.position.set(0,-.035,-.01); screenMount.add(arm); }
+const fovRing = new THREE.Mesh(new THREE.TorusGeometry(1,.025,8,72), new THREE.MeshBasicMaterial({color:'#1fb39f', toneMapped:false})); fovRing.visible = false; scene.add(fovRing);
+
+/* ============ estado ============ */
+const S = { step:'intro', mode:'exam', pol:true, gel:false, zoomI:0, pressT:false, shaved:false, ruler:true, hl:false, showAnn:false,
+  cur:-1, sel:null, xr:null, hover:null, rotT:0, flip:true };
+let lesions = [], skinTex = null, bubbles = [];
+const LOCK = new Set(['struct','dx','cd','fb']);
+
+/* ============ lesões no corpo ============ */
+const ray = new THREE.Raycaster(), up = new THREE.Vector3(0,1,0);
+function clearLesions(){ for (const L of lesions){ patient.remove(L.decal, L.ring); L.decal.children.forEach(m => m.geometry.dispose()); const dm = L.decal.children[0]?.material; if (dm){ dm.map.dispose(); dm.dispose(); } L.ring.geometry.dispose(); } lesions = []; }
+function frame(N){ let T = new THREE.Vector3().crossVectors(up,N); if (T.lengthSq() < 1e-4) T.set(1,0,0); T.normalize(); const B = new THREE.Vector3().crossVectors(N,T).normalize(); return [T,B]; }
+function newCase(){
+  clearLesions();
+  const seed = (Math.random()*1e9)|0, R = rng(seed);
+  skinTex = genSkin(rng(seed+1));
+  const types = Object.keys(GEN).sort(() => R()-.5), sites = SITES.slice().sort(() => R()-.5);
+  const keep = { p:patient.position.clone(), r:patient.rotation.y }; patient.position.set(0,0,0); patient.rotation.y = 0; patient.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(body), H = box.max.y - box.min.y, pk = H/1.7, k = 1;
+  let si = 0;
+  for (let ti = 0; ti < types.length && si < sites.length; ){
+    const site = sites[si++], y = box.min.y + site.h*H, x = site.x*pk, f = site.dir === 'front' ? 1 : -1;
+    ray.set(new THREE.Vector3(x,y,f*3), new THREE.Vector3(0,0,-f)); ray.far = 6;
+    const hit = ray.intersectObjects(bodyMeshes,false)[0]; if (!hit || !hit.face) continue;
+    const N = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize(); if (N.z*f < .2) continue;
+    const type = types[ti++], g = GEN[type](rng(seed+ti*101)); if (site.hair) g.hair = genHair(rng(seed+ti*7));
+    const [T,B] = frame(N), euler = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(T,B,N));
+    const mt = new THREE.CanvasTexture(genMacro(g)); mt.colorSpace = THREE.SRGBColorSpace; mt.anisotropy = 4;
+    const sz = TEX_MM/1000*k;
+    const dm = new THREE.MeshStandardMaterial({ map:mt, transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-4, roughness:.6 });
+    const decal = new THREE.Group(), near = new THREE.Sphere(hit.point, sz);
+    for (const m of bodyMeshes){ if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      if (!m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld).intersectsSphere(near)) continue;
+      const dg = new DecalGeometry(m, hit.point, euler, new THREE.Vector3(sz,sz,.03*k)); if (dg.attributes.position.count) decal.add(new THREE.Mesh(dg, dm)); else dg.dispose(); }
+    patient.add(decal);
+    const rr = (INFO[type].size*LS/2+1.5)/1000*k;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(rr, rr+.0009*k, 48), new THREE.MeshBasicMaterial({color:'#1fb39f', toneMapped:false, transparent:true, side:THREE.DoubleSide}));
+    ring.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(T,B,N)); ring.position.copy(hit.point).addScaledVector(N,.0015); ring.visible = false; patient.add(ring);
+    lesions.push({ type, site, g, P:hit.point.clone(), N, T, B, k, decal, ring, res:null });
+  }
+  patient.position.copy(keep.p); patient.rotation.y = keep.r; patient.updateMatrixWorld(true); updateMonitor();
+  S.cur = -1; S.showAnn = false; lensSig = '';
+}
+
+/* ============ lente ============ */
+let lensSig = '';
+const glare = (() => { const R = rng(3); return Array.from({length:26}, () => [R()*512, R()*512, 6+R()*34]); })();
+function makeBubbles(){ const R = rng((Math.random()*1e6)|0); bubbles = Array.from({length:4+(R()*4|0)}, () => [80+R()*352, 80+R()*352, 8+R()*26]); }
+function drawLens(h){
+  const g = lctx, Z = ZOOMS[S.zoomI], fov = FOV0/Z, ppm = 512/fov;
+  const sig = h ? [h.p.x.toFixed(5),h.p.y.toFixed(5),h.p.z.toFixed(5),h.gap.toFixed(3),h.press.toFixed(2)].join() : 'none';
+  const full = [sig,S.pol,S.gel,S.zoomI,S.shaved,S.ruler,S.showAnn,S.cur,bubbles.length].join('|'); if (full === lensSig) return false; lensSig = full;
+  g.save(); g.clearRect(0,0,512,512); g.beginPath(); g.arc(256,256,252,0,7); g.clip(); g.fillStyle = '#060708'; g.fillRect(0,0,512,512);
+  if (!h){ g.fillStyle = '#9cc2bb'; g.font = `600 26px ${FONT}`; g.textAlign = 'center'; g.fillText('Encoste o dermatoscópio', 256, 246); g.fillText('na pele do paciente', 256, 280); g.restore(); return true; }
+  const NP = !S.pol, contact = h.gap < .004;
+  let blur = clamp((h.gap-.004)/.02,0,1)*9; g.filter = blur > .3 ? `blur(${blur.toFixed(1)}px)` : 'none';
+  const ts = TEX_MM*ppm, sk = 16*ppm, u = (h.p.x+h.p.z)*1000, v = h.p.y*1000;
+  const ox = (((-u*ppm) % sk) + sk) % sk, oy = (((v*ppm) % sk) + sk) % sk;
+  for (let x = ox-sk; x < 512; x += sk) for (let y = oy-sk; y < 512; y += sk) g.drawImage(skinTex, x, y, sk+1, sk+1);
+  const vis = [];
+  lesions.forEach((L, i) => {
+    const d = h.p.clone().sub(L.P), lu = d.dot(L.T)*1000/L.k, lv = d.dot(L.B)*1000/L.k, dz = d.dot(L.N)*1000/L.k;
+    if (Math.abs(lu) > fov/2+16 || Math.abs(lv) > fov/2+16 || Math.abs(dz) > 14) return;
+    const cx = 256-lu*ppm, cy = 256+lv*ppm, s2 = ts/2; vis.push({L,i,cx,cy});
+    g.drawImage(L.g.base, cx-s2, cy-s2, ts, ts);
+    if (L.g.ves){ g.globalAlpha = 1-.9*h.press; g.drawImage(L.g.ves, cx-s2, cy-s2, ts, ts); g.globalAlpha = 1; }
+    if (NP && L.g.np) g.drawImage(L.g.np, cx-s2, cy-s2, ts, ts);
+    if (!NP && L.g.pol) g.drawImage(L.g.pol, cx-s2, cy-s2, ts, ts);
+    if (L.g.hair && !S.shaved) g.drawImage(L.g.hair, cx-ts, cy-ts, ts*2, ts*2);
+  });
+  g.filter = 'none';
+  if (NP && (!S.gel || !contact)){
+    g.fillStyle = 'rgba(252,244,238,.52)'; g.fillRect(0,0,512,512);
+    for (const [x,y,r] of glare) spot(g,x,y,r,'rgba(255,255,255,.9)','rgba(255,255,255,0)');
+    g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 10; g.beginPath(); g.arc(256,256,190,0,7); g.stroke();
+  } else if (NP && S.gel){
+    for (const [x,y,r] of bubbles){ g.fillStyle = 'rgba(255,255,255,.08)'; g.strokeStyle = 'rgba(40,30,30,.35)'; g.lineWidth = 3; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.beginPath(); g.arc(x,y,r-2,3.6,4.6); g.stroke(); }
+  }
+  if (S.showAnn) for (const {L,cx,cy} of vis){ if (!L.res) continue;
+    for (const a of L.g.ann){ const x = cx+a.x*ppm, y = cy-a.y*ppm, r = Math.max(10,a.r*ppm);
+      g.setLineDash([10,7]); g.strokeStyle = '#ffe14d'; g.lineWidth = 3; g.beginPath(); g.arc(x,y,r,0,7); g.stroke(); g.setLineDash([]);
+      g.font = `600 19px ${FONT}`; const tw = g.measureText(a.l).width; const lx = clamp(x-tw/2,40,472-tw), ly = clamp(y-r-14,30,480);
+      g.fillStyle = 'rgba(10,20,20,.8)'; g.fillRect(lx-6,ly-16,tw+12,24); g.fillStyle = '#ffe14d'; g.textAlign = 'left'; g.fillText(a.l,lx,ly+3); } }
+  const vg = g.createRadialGradient(256,256,170,256,256,256); vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,.6)'); g.fillStyle = vg; g.fillRect(0,0,512,512);
+  g.textAlign = 'center'; g.font = `600 18px ${FONT}`;
+  if (S.ruler){ const mm = fov > 12 ? 5 : 2, w = mm*ppm, x0 = 256-w/2, y0 = 452;
+    g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x0,y0); g.lineTo(x0+w,y0); for (let i = 0; i <= mm; i++){ const t = i === 0 || i === mm ? 12 : 7; g.moveTo(x0+i*ppm,y0); g.lineTo(x0+i*ppm,y0-t); } g.stroke();
+    g.fillStyle = '#fff'; g.fillText(`${mm} mm`,256,y0+24);
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(246,256); g.lineTo(266,256); g.moveTo(256,246); g.lineTo(256,266); g.stroke(); }
+  g.fillStyle = 'rgba(6,10,10,.7)'; g.fillRect(156,26,200,30); g.fillStyle = S.pol ? '#7fe3d3' : '#ffd2a8';
+  g.fillText(`${S.pol ? 'POLARIZADA' : 'NÃO POLARIZADA'} · ${ZL[S.zoomI]}`,256,47);
+  if (!contact){ g.fillStyle = 'rgba(6,10,10,.7)'; g.fillRect(186,62,140,26); g.fillStyle = '#fff'; g.font = `600 16px ${FONT}`; g.fillText('sem contato',256,80); }
+  g.restore(); return true;
+}
+
+/* ============ interface (HTML + painel 3D) ============ */
+function uiModel(){
+  const done = lesions.filter(l => l.res).length, L = lesions[S.cur], xr = !!S.xr;
+  const B = (id, label, o = {}) => ({ id, label, ...o });
+  if (S.step === 'intro') return { title:'Simulador de dermatoscopia', blocks:[
+    {type:'text', text:'Um paciente virtual tem 6 lesões de pele espalhadas pelo corpo. Encontre cada uma, examine com o dermatoscópio, marque as estruturas que você vê, escolha o diagnóstico e a conduta.'},
+    {type:'text', text: xr ? 'Mão direita: dermatoscópio (A = luz, B = gel, analógico = zoom). Mão esquerda: analógico gira o paciente. Aponte para este painel e aperte o gatilho.'
+                          : 'Modo Examinar: arraste sobre a pele para mover o dermatoscópio. Arraste fora do corpo para girar a câmera; roda do mouse ou pinça para aproximar.', color:'#9cc2bb'},
+    {type:'btns', cols:1, items:[B('start','Iniciar caso',{primary:true})]} ] };
+  if (S.step === 'exam'){
+    const blocks = [{type:'text', text: L ? `Lesão ${S.cur+1} · ${L.site.nome}${L.res ? ' · já avaliada' : ''}` : 'Encoste o dermatoscópio em uma lesão ou escolha uma pelo número.'},
+      {type:'label', text:'Dermatoscópio'},
+      {type:'btns', cols:3, items:[B('pol','Polarizada',{on:S.pol}), B('gel','Gel de contato',{on:S.gel}), B('ruler','Régua',{on:S.ruler}),
+        B('zoom:-1','Zoom −',{dis:S.zoomI===0}), B('zoom:1','Zoom +',{dis:S.zoomI===3}), B('shave','Raspar pelos',{on:S.shaved}),
+        ...(xr ? [B('flip','Inverter dermatoscópio',{on:S.flip})] : []),
+        ...(xr ? [] : [B('press','Pressão forte',{on:S.pressT})])]},
+      {type:'label', text:'Paciente'},
+      {type:'btns', cols:3, items:[B('rot:1','Girar ⟲'), B('rot:-1','Girar ⟳'), B('hl','Destacar lesões',{on:S.hl})]},
+      {type:'label', text:'Lesões'},
+      {type:'btns', cols:6, items:lesions.map((l,i) => B('les:'+i, (l.res ? '✓' : '')+(i+1), {on:i===S.cur}))} ];
+    const act = [];
+    if (L && !L.res) act.push(B('eval',`Avaliar lesão ${S.cur+1}`,{primary:true}));
+    if (L && L.res) act.push(B('view','Ver resultado desta lesão'));
+    if (done === lesions.length) act.push(B('final','Ver resultado final',{primary:true}));
+    if (!act.length) act.push(B('eval','Avaliar lesão',{dis:true}));
+    blocks.push({type:'btns', cols:1, items:act});
+    return { title:`Exame · ${done}/${lesions.length} avaliadas`, blocks }; }
+  if (S.step === 'struct') return { title:`Lesão ${S.cur+1}: estruturas`, blocks:[
+    {type:'text', text:'Marque tudo o que você enxerga. Dica: alterne a luz polarizada e não polarizada, e cuidado com a pressão.'},
+    {type:'btns', cols:2, h:70, items:Object.entries(STRUCT).map(([k,v]) => B('st:'+k, v, {on:S.sel.st.has(k)}))},
+    {type:'btns', cols:2, items:[B('back','Voltar'), B('next','Próximo',{primary:true})]} ] };
+  if (S.step === 'dx') return { title:'Diagnóstico mais provável', blocks:[
+    {type:'btns', cols:2, items:Object.entries(DX).map(([k,v]) => B('dx:'+k, v))},
+    {type:'btns', cols:1, items:[B('back','Voltar')]} ] };
+  if (S.step === 'cd') return { title:'Conduta', blocks:[
+    {type:'btns', cols:1, items:Object.entries(CD).map(([k,v]) => B('cd:'+k, v))},
+    {type:'btns', cols:1, items:[B('back','Voltar')]} ] };
+  if (S.step === 'fb'){ const r = L.res, inf = INFO[L.type];
+    const lines = [...inf.st.map(k => (r.st.has(k) ? '✓ ' : '✗ faltou: ')+STRUCT[k]), ...[...r.st].filter(k => !inf.st.includes(k) && !inf.opt.includes(k)).map(k => '! não está presente: '+STRUCT[k])];
+    return { title:`${r.dxOk ? 'Diagnóstico correto' : 'Revise'}: ${DX[L.type]}`, blocks:[
+      {type:'text', text:`Nota ${r.score.toFixed(1).replace('.',',')} de 10`, color:'#ffd2a8'},
+      {type:'text', text:`Sua resposta: ${DX[r.dx]} · ${CD[r.cd]}${r.cdOk ? '' : '\nConduta indicada: '+CD[inf.cd[0]]}`},
+      {type:'text', text:lines.join('\n')},
+      {type:'text', text:inf.exp, color:'#9cc2bb'},
+      {type:'btns', cols:1, items:[B('ann','Mostrar estruturas na lente',{on:S.showAnn}), B('cont','Continuar o exame',{primary:true})]} ] }; }
+  if (S.step === 'end'){ const tot = lesions.reduce((s,l) => s+(l.res ? l.res.score : 0),0)/lesions.length;
+    return { title:`Resultado do caso: ${tot.toFixed(1).replace('.',',')}/10`, blocks:[
+      {type:'text', text:lesions.map((l,i) => `${i+1}. ${l.site.nome}: ${DX[l.type]} (${l.res.dxOk ? 'acertou' : 'errou'}) · ${l.res.score.toFixed(1).replace('.',',')}`).join('\n')},
+      {type:'text', text:'Cada caso novo sorteia outra combinação de lesões e locais.', color:'#9cc2bb'},
+      {type:'btns', cols:2, items:[B('back2','Rever lesões'), B('start','Novo caso',{primary:true})]} ] }; }
+}
+const panelEl = $('panel');
+function renderHTML(m){
+  panelEl.innerHTML = `<h2>${esc(m.title)}</h2>` + m.blocks.map(b =>
+    b.type === 'text' ? `<p${b.color ? ` style="color:${b.color}"` : ''}>${esc(b.text).replace(/\n/g,'<br>')}</p>` :
+    b.type === 'label' ? `<h3>${esc(b.text)}</h3>` :
+    `<div class="btns c${b.cols}">${b.items.map(i => `<button data-id="${esc(i.id)}" class="${i.on ? 'on' : ''} ${i.primary ? 'pri' : ''}" ${i.dis ? 'disabled' : ''}>${esc(i.label)}</button>`).join('')}</div>`).join('');
+}
+panelEl.addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) act(b.dataset.id); });
+
+const PW = 1024, PH = 1400, uiCanvas = mk(PW,PH), uctx = uiCanvas.getContext('2d'), uiTex = new THREE.CanvasTexture(uiCanvas); uiTex.colorSpace = THREE.SRGBColorSpace;
+let hits = [];
+function wrap(g, text, x, y, w, lh, draw, col){ const words = text.split(' '); let line = ''; g.fillStyle = col;
+  for (const wd of words){ const t = line ? line+' '+wd : wd; if (g.measureText(t).width > w && line){ if (draw) g.fillText(line,x,y); y += lh; line = wd; } else line = t; }
+  if (line){ if (draw) g.fillText(line,x,y); y += lh; } return y; }
+function panelLayout(m, s, draw){
+  const g = uctx, pad = 44*s, gap = 14*s; let y = pad; g.textBaseline = 'top'; g.textAlign = 'left';
+  if (draw){ g.clearRect(0,0,PW,PH); g.fillStyle = 'rgba(12,26,25,.95)'; g.beginPath(); g.roundRect(0,0,PW,PH,36); g.fill(); hits = []; }
+  g.font = `700 ${50*s}px ${FONT}`; y = wrap(g,m.title,pad,y,PW-2*pad,60*s,draw,'#fff') + 14*s;
+  for (const b of m.blocks){
+    if (b.type === 'text'){ g.font = `400 ${30*s}px ${FONT}`; for (const p of b.text.split('\n')) y = wrap(g,p,pad,y,PW-2*pad,40*s,draw,b.color || '#cfe2de'); y += 14*s; }
+    else if (b.type === 'label'){ g.font = `600 ${27*s}px ${FONT}`; if (draw){ g.fillStyle = '#7fb5ab'; g.fillText(b.text,pad,y); } y += 40*s; }
+    else { const c = b.cols, bw = (PW-2*pad-(c-1)*gap)/c, bh = (b.h || 78)*s;
+      b.items.forEach((it,i) => { const x = pad+(i%c)*(bw+gap), yy = y+Math.floor(i/c)*(bh+gap);
+        if (!draw) return;
+        g.globalAlpha = it.dis ? .35 : 1; g.fillStyle = it.on ? '#1fb39f' : it.primary ? '#ff7a59' : '#20302e'; g.beginPath(); g.roundRect(x,yy,bw,bh,16*s); g.fill();
+        if (S.hover === it.id && !it.dis){ g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke(); }
+        let fs = 30*s; g.font = `600 ${fs}px ${FONT}`; while (g.measureText(it.label).width > bw-22*s && fs > 15*s){ fs -= 1; g.font = `600 ${fs}px ${FONT}`; }
+        g.fillStyle = it.on ? '#04211d' : it.primary ? '#1a0d08' : '#e8f3f1'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(it.label,x+bw/2,yy+bh/2+1);
+        g.textAlign = 'left'; g.textBaseline = 'top'; g.globalAlpha = 1; if (!it.dis) hits.push({id:it.id,x,y:yy,w:bw,h:bh}); });
+      y += Math.ceil(b.items.length/c)*(bh+gap) + 10*s; }
+  }
+  return y + pad;
+}
+function paintPanel(){ const m = uiModel(); let s = 1; for (let i = 0; i < 6; i++){ const h = panelLayout(m,s,false); if (h <= PH) break; s *= Math.max(.7,PH/h*.99); } panelLayout(m,s,true); uiTex.needsUpdate = true; }
+function renderUI(){ const m = uiModel(); renderHTML(m); paintPanel(); updateLensUI(); updateRings(); }
+
+const vrPanel = new THREE.Group(); vrPanel.position.set(.8,1.0,-.35); vrPanel.rotation.set(-.12,-.8,0); vrPanel.visible = false; scene.add(vrPanel);
+const uiMesh = new THREE.Mesh(new THREE.PlaneGeometry(.46,.46*PH/PW), new THREE.MeshBasicMaterial({map:uiTex, transparent:true, toneMapped:false})); vrPanel.add(uiMesh);
+const lensBoard = new THREE.Mesh(new THREE.PlaneGeometry(.26,.26), new THREE.MeshBasicMaterial({map:lensTex, transparent:true, toneMapped:false})); lensBoard.position.y = .46*PH/PW/2+.15; vrPanel.add(lensBoard);
+
+function updateLensUI(){ $('lensWrap').classList.toggle('show', S.step !== 'intro' && !S.xr);
+  $('lensCap').textContent = `${S.pol ? 'Luz polarizada' : 'Luz não polarizada'} · ${ZL[S.zoomI]} · ${S.gel ? 'com gel' : 'sem gel'}${S.pressT ? ' · pressão forte' : ''}`; }
+function updateRings(){ lesions.forEach((l,i) => { l.ring.visible = S.step !== 'intro' && (S.hl || i === S.cur); l.ring.material.color.set(i === S.cur ? '#ff7a59' : l.res ? '#7bd389' : '#1fb39f'); }); }
+
+/* ============ ações ============ */
+function toast(t, ms = 3500){ const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', ms); }
+let fly = null;
+function focusLesion(i){
+  const L = lesions[i]; if (!L) return; S.cur = i;
+  let a = Math.atan2(-L.N.x, L.N.z), cur = S.rotT; a += Math.round((cur-a)/(2*Math.PI))*2*Math.PI; S.rotT = a;
+  if (!S.xr){ const o = new THREE.Object3D(); o.position.copy(patient.position); o.rotation.y = a; o.updateMatrixWorld(true);
+    const P = o.localToWorld(L.P.clone()), C = o.localToWorld(L.P.clone().addScaledVector(L.N,.15*L.k));
+    fly = { t:0, c0:camera.position.clone(), c1:C, g0:controls.target.clone(), g1:P }; setMode('exam'); }
+}
+function grade(){ const L = lesions[S.cur], inf = INFO[L.type], st = S.sel.st;
+  const hit = inf.st.filter(k => st.has(k)).length, wrong = [...st].filter(k => !inf.st.includes(k) && !inf.opt.includes(k)).length;
+  const sStr = Math.max(0,(hit-wrong)/inf.st.length)*4, dxOk = S.sel.dx === L.type, cdOk = inf.cd.includes(S.sel.cd);
+  L.res = { st:new Set(st), dx:S.sel.dx, cd:S.sel.cd, dxOk, cdOk, score:sStr+(dxOk?4:0)+(cdOk?2:0) }; }
+function act(id){
+  const [k, v] = id.split(':');
+  switch (k){
+    case 'start': newCase(); S.step = 'exam'; setMode('exam'); break;
+    case 'pol': S.pol = !S.pol; break;
+    case 'gel': S.gel = !S.gel; if (S.gel) makeBubbles(); break;
+    case 'ruler': S.ruler = !S.ruler; break;
+    case 'zoom': S.zoomI = clamp(S.zoomI+(+v),0,3); break;
+    case 'shave': S.shaved = !S.shaved; break;
+    case 'press': S.pressT = !S.pressT; break;
+    case 'rot': S.rotT += (+v)*Math.PI/2; break;
+    case 'hl': S.hl = !S.hl; break;
+    case 'flip': S.flip = !S.flip; scope.rotation.set(0,0,S.flip ? Math.PI : 0); break;
+    case 'les': focusLesion(+v); break;
+    case 'eval': if (lesions[S.cur]){ S.sel = { st:new Set(), dx:null, cd:null }; S.step = 'struct'; } break;
+    case 'st': S.sel.st.has(v) ? S.sel.st.delete(v) : S.sel.st.add(v); break;
+    case 'next': S.step = 'dx'; break;
+    case 'back': S.step = S.step === 'cd' ? 'dx' : S.step === 'dx' ? 'struct' : 'exam'; break;
+    case 'dx': S.sel.dx = v; S.step = 'cd'; break;
+    case 'cd': S.sel.cd = v; grade(); S.step = 'fb'; S.showAnn = true; break;
+    case 'ann': S.showAnn = !S.showAnn; break;
+    case 'cont': S.step = lesions.every(l => l.res) ? 'end' : 'exam'; break;
+    case 'view': S.step = 'fb'; S.showAnn = true; break;
+    case 'final': S.step = 'end'; break;
+    case 'back2': S.step = 'exam'; break;
+  }
+  lensSig = ''; renderUI();
+}
+
+/* ============ entrada desktop / TV ============ */
+const ndc = new THREE.Vector2(); let pointerIn = false, dragScope = false, deskHit = null;
+function setMode(m){ S.mode = m; $('mNav').classList.toggle('on', m === 'nav'); $('mExam').classList.toggle('on', m === 'exam'); if (m === 'nav'){ deskHit = null; fovRing.visible = false; lensSig = ''; } }
+$('mNav').onclick = () => setMode('nav'); $('mExam').onclick = () => setMode('exam');
+function pickBody(e){ const r = canvas.getBoundingClientRect(); ndc.set((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1);
+  ray.setFromCamera(ndc,camera); ray.far = 20; return ray.intersectObjects(bodyMeshes,false)[0] || null; }
+function setDeskHit(hit){ if (!hit || !hit.face) return;
+  const nW = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+  deskHit = { pW:hit.point.clone(), nW, nL:nW.clone().applyQuaternion(patient.quaternion.clone().invert()), p:patient.worldToLocal(hit.point.clone()), gap:0, press:S.pressT ? 1 : 0 }; }
+canvas.addEventListener('pointerdown', e => { if (S.xr || S.mode !== 'exam' || S.step === 'intro') return; const h = pickBody(e);
+  if (h){ dragScope = true; controls.enabled = false; canvas.setPointerCapture(e.pointerId); setDeskHit(h); } }, { capture:true });
+canvas.addEventListener('pointermove', e => { pointerIn = true; if (S.xr || S.mode !== 'exam' || S.step === 'intro') return;
+  if (dragScope || e.pointerType === 'mouse'){ const h = pickBody(e); if (h) setDeskHit(h); } });
+const endDrag = () => { if (dragScope){ dragScope = false; controls.enabled = true; } };
+canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+addEventListener('keydown', e => { if (e.key === 'Shift' && !S.pressT){ S.pressT = true; renderUI(); } });
+addEventListener('keyup', e => { if (e.key === 'Shift'){ S.pressT = false; renderUI(); } });
+function fitView(){ camera.aspect = innerWidth/innerHeight; if (innerWidth > 700) camera.setViewOffset(innerWidth, innerHeight, Math.min(200, innerWidth*.2), 0, innerWidth, innerHeight); else camera.clearViewOffset(); camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); }
+addEventListener('resize', fitView); fitView();
+
+/* ============ modelos .glb ============ */
+$('bGLB').onclick = () => $('glbMenu').classList.toggle('open');
+$('bBody').onclick = () => $('fBody').click(); $('bScope').onclick = () => $('fScope').click();
+$('fBody').onchange = e => e.target.files[0] && loadGLB(e.target.files[0],'body');
+$('fScope').onchange = e => e.target.files[0] && loadGLB(e.target.files[0],'scope');
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadGLB(f, /dermato|scope/i.test(f.name) ? 'scope' : 'body'); });
+async function parseGLB(buf){ const loader = new GLTFLoader(), saved = self.createImageBitmap;
+  return new Promise((res, rej) => { try { self.createImageBitmap = undefined; loader.parse(buf, '', res, rej); } finally { self.createImageBitmap = saved; } }); }
+function applyBody(root){
+  root.updateMatrixWorld(true); let box = new THREE.Box3().setFromObject(root); const size = box.getSize(new THREE.Vector3());
+  root.scale.multiplyScalar(1.78/size.y); root.updateMatrixWorld(true); box = new THREE.Box3().setFromObject(root); const c = box.getCenter(new THREE.Vector3());
+  root.position.x -= c.x; root.position.z -= c.z; root.position.y -= box.min.y;
+  body.clear(); body.add(root); body.updateMatrixWorld(true); collectBody();
+  let skinned = false; root.traverse(o => { if (o.isSkinnedMesh) skinned = true; }); return skinned; }
+function applyScope(root){
+  root.updateMatrixWorld(true); let box = new THREE.Box3().setFromObject(root); const size = box.getSize(new THREE.Vector3());
+  root.scale.multiplyScalar(.15/Math.max(size.x,size.y,size.z)); root.updateMatrixWorld(true); box = new THREE.Box3().setFromObject(root); const c = box.getCenter(new THREE.Vector3());
+  root.position.x -= c.x; root.position.y -= c.y; root.position.z -= box.min.z - TIPZ; scopeProc.clear(); scopeProc.add(root); }
+async function loadGLB(file, kind){
+  $('glbMenu').classList.remove('open'); toast(`Carregando ${file.name}…`);
+  try {
+    const gltf = await parseGLB(await file.arrayBuffer());
+    if (kind === 'body'){ const skinned = applyBody(gltf.scene); newCase(); if (S.step !== 'intro') S.step = 'exam'; renderUI();
+      toast(skinned ? 'Corpo carregado. É um modelo com rig: as lesões ficam certas na pose de repouso.' : 'Corpo carregado. Lesões reposicionadas em um caso novo.', 5000); }
+    else { applyScope(gltf.scene); toast('Dermatoscópio carregado. A ponta (menor Z) foi alinhada com a lente.'); }
+  } catch (err){ console.error(err); toast('Não consegui ler esse arquivo .glb.'); }
+}
+async function loadDefaultBody(){
+  try {
+    let r = null; for (const u of ['Man.glb','/_blob/438761d2fbe351401c67812693e8835e']){ try { const t = await fetch(u); if (t.ok && !/text\/html/.test(t.headers.get('Content-Type') || '')){ r = t; break; } } catch (e){} }
+    if (!r) throw new Error('sem Man.glb');
+    const total = +r.headers.get('Content-Length') || 0, reader = r.body.getReader(), parts = []; let got = 0;
+    for (;;){ const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length;
+      $('loading').textContent = `Carregando o paciente 3D… ${(got/1048576).toFixed(1)}${total ? ' de '+(total/1048576).toFixed(1) : ''} MB`; }
+    const buf = new Uint8Array(got); let o = 0; for (const p of parts){ buf.set(p,o); o += p.length; }
+    applyBody((await parseGLB(buf.buffer)).scene); return true;
+  } catch (err){ console.warn('Usando o manequim provisório:', err.message); buildMannequin(); return false; }
+}
+
+/* ============ WebXR ============ */
+const ctrls = [0,1].map(i => {
+  const c = renderer.xr.getController(i), g = renderer.xr.getControllerGrip(i); scene.add(c, g);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0,0,-1)]), new THREE.LineBasicMaterial({color:'#1fb39f'}));
+  line.visible = false; c.add(line);
+  const o = { c, g, line, src:null, prev:[], hover:null, contact:false };
+  c.addEventListener('connected', e => { o.src = e.data; attachScope(); });
+  c.addEventListener('disconnected', () => { o.src = null; attachScope(); });
+  c.addEventListener('selectstart', () => { if (o.hover) act(o.hover); });
+  return o; });
+const rightCtrl = () => ctrls.find(o => o.src && o.src.handedness === 'right') || ctrls.find(o => o.src);
+function attachScope(){ const r = rightCtrl(); if (r && S.xr){ r.g.add(scope); scope.position.set(0,0,SCOPE_BASEZ); scope.rotation.set(0,0,S.flip ? Math.PI : 0); scope.visible = true; } }
+async function startXR(mode){
+  if (renderer.xr.isPresenting){ renderer.xr.getSession().end(); return; }
+  try {
+    const session = await navigator.xr.requestSession(mode, { requiredFeatures:['local-floor'], optionalFeatures:['hand-tracking'] });
+    renderer.xr.setReferenceSpaceType('local-floor'); await renderer.xr.setSession(session);
+    S.xr = mode; room.visible = mode !== 'immersive-ar'; scene.background = mode === 'immersive-ar' ? null : BG; vrPanel.visible = true;
+    if (S.step === 'intro'){ newCase(); S.step = 'exam'; }
+    attachScope(); renderUI();
+    session.addEventListener('end', () => { S.xr = null; room.visible = true; scene.background = BG; vrPanel.visible = false; scope.removeFromParent(); scene.add(scope); scope.visible = false; renderUI(); });
+  } catch (err){ console.error(err); toast('Não foi possível abrir a sessão XR aqui. No Quest, abra a página hospedada em HTTPS no navegador dos óculos.', 6000); }
+}
+$('bVR').onclick = () => startXR('immersive-vr'); $('bAR').onclick = () => startXR('immersive-ar');
+(async () => { for (const [b, m] of [['bVR','immersive-vr'],['bAR','immersive-ar']]){ let ok = false; try { ok = !!navigator.xr && await navigator.xr.isSessionSupported(m); } catch (e){}
+  if (!ok){ $(b).disabled = true; $(b).title = 'WebXR indisponível neste navegador ou nesta janela'; } } })();
+
+const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpD = new THREE.Vector3();
+let xrHit = null;
+function xrFrame(dt){
+  for (const o of ctrls){ o.line.visible = false; let hov = null;
+    if (o.src && vrPanel.visible){ tmpM.identity().extractRotation(o.c.matrixWorld); ray.ray.origin.setFromMatrixPosition(o.c.matrixWorld); ray.ray.direction.set(0,0,-1).applyMatrix4(tmpM); ray.far = 3;
+      const h = ray.intersectObject(uiMesh,false)[0];
+      if (h){ o.line.visible = true; o.line.scale.z = h.distance; const px = h.uv.x*PW, py = (1-h.uv.y)*PH; const b = hits.find(b => px >= b.x && px <= b.x+b.w && py >= b.y && py <= b.y+b.h); hov = b ? b.id : null; } }
+    o.hover = hov; }
+  const hv = ctrls.map(o => o.hover).find(Boolean) || null; if (hv !== S.hover){ S.hover = hv; paintPanel(); }
+  for (const o of ctrls){ const gp = o.src && o.src.gamepad; if (!gp) continue; const b = gp.buttons.map(x => x.pressed), ax = gp.axes, pr = o.prev, right = o === rightCtrl();
+    const edge = i => b[i] && !pr[i];
+    if (right){ if (edge(4)) act('pol'); if (edge(5)) act('gel'); const y = ax[3] || 0; if (y < -.7 && !o.zl){ o.zl = true; act('zoom:1'); } else if (y > .7 && !o.zl){ o.zl = true; act('zoom:-1'); } else if (Math.abs(y) < .3) o.zl = false; }
+    else { const x = ax[2] || 0; if (Math.abs(x) > .2) S.rotT -= x*dt*1.6; if (edge(4)) act('hl'); if (edge(5)) act('ruler'); }
+    o.prev = b; }
+  xrHit = null; const r = rightCtrl();
+  if (r && scope.parent === r.g){
+    tmpV.set(0,0,SCOPE_BASEZ+TIPZ).applyMatrix4(r.g.matrixWorld); tmpM.identity().extractRotation(r.g.matrixWorld); tmpD.set(0,0,-1).applyMatrix4(tmpM);
+    ray.set(tmpV.clone().addScaledVector(tmpD,-.05), tmpD); ray.far = .12; const h = ray.intersectObjects(bodyMeshes,false)[0];
+    if (h && h.face){ const gap = h.distance-.05; if (gap < .03){ const nW = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
+      xrHit = { pW:h.point.clone(), nW, p:patient.worldToLocal(h.point.clone()), gap, press:clamp(-gap/.012,0,1) }; } }
+    scope.position.z = SCOPE_BASEZ + (xrHit ? Math.max(0,-xrHit.gap) : 0);
+    const contact = !!xrHit && xrHit.gap < .004; if (contact && !r.contact){ const ha = r.src.gamepad && r.src.gamepad.hapticActuators; if (ha && ha[0] && ha[0].pulse) ha[0].pulse(.35,40); } r.contact = contact;
+  }
+}
+
+/* ============ laço principal ============ */
+const clock = new THREE.Clock();
+function pickCurrent(h){ if (!h || h.gap > .004 || LOCK.has(S.step)) return;
+  let best = -1, bd = 1e9; lesions.forEach((L,i) => { const d = h.p.clone().sub(L.P), lu = d.dot(L.T)*1000/L.k, lv = d.dot(L.B)*1000/L.k, dz = Math.abs(d.dot(L.N))*1000/L.k, r = Math.hypot(lu,lv);
+    if (dz < 10 && r < INFO[L.type].size*LS/2+2 && r < bd){ bd = r; best = i; } });
+  if (best >= 0 && best !== S.cur){ S.cur = best; renderUI(); } }
+function tick(){
+  const dt = Math.min(clock.getDelta(), .1);
+  patient.rotation.y += (S.rotT - patient.rotation.y)*Math.min(1,dt*6); patient.updateMatrixWorld(true);
+  let h = null;
+  if (S.xr){ xrFrame(dt); h = xrHit; }
+  else {
+    if (fly){ fly.t = Math.min(1, fly.t+dt/0.9); const e = 1-Math.pow(1-fly.t,3); camera.position.lerpVectors(fly.c0,fly.c1,e); controls.target.lerpVectors(fly.g0,fly.g1,e); if (fly.t >= 1) fly = null; }
+    controls.update();
+    if (deskHit && S.mode === 'exam' && S.step !== 'intro'){ deskHit.press = S.pressT ? 1 : 0; deskHit.pW = patient.localToWorld(deskHit.p.clone()); deskHit.nW = deskHit.nL.clone().applyQuaternion(patient.quaternion); h = deskHit; }
+  }
+  if (h && S.step !== 'intro'){
+    const n = h.nW, [T,B] = frame(n), r = (FOV0/ZOOMS[S.zoomI])/2/1000;
+    fovRing.visible = true; fovRing.scale.setScalar(r); fovRing.quaternion.setFromRotationMatrix(tmpM.makeBasis(T,B,n)); fovRing.position.copy(h.pW).addScaledVector(n,.0008);
+  } else fovRing.visible = false;
+  pickCurrent(h);
+  if (S.step !== 'intro' && drawLens(S.step === 'intro' ? null : h)) lensTex.needsUpdate = true;
+  renderer.render(scene, camera);
+}
+
+/* ============ início ============ */
+(async () => {
+  try {
+    await Promise.race([document.fonts.load(`600 30px Figtree`), new Promise(r => setTimeout(r,1500))]);
+    buildClinic(); buildSection(); await loadDefaultBody(); newCase(); renderUI();
+    $('loading').remove(); renderer.setAnimationLoop(tick);
+  } catch (err){ console.error(err); $('loading').textContent = 'Erro ao iniciar: ' + err.message; }
+})();
+}
+</script>
+</body>
+</html>
