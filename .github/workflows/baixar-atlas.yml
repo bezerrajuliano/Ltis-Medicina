@@ -1,4 +1,5 @@
 name: Baixar fotos do atlas (DermNet)
+# (ativa o workflow)
 
 # Roda sozinho quando este arquivo ou o baixar_atlas.py muda no GitHub.
 # Baixa as fotos para a pasta atlas/ (ao lado do index.html) e salva no repositório;
