@@ -1,0 +1,34 @@
+name: Baixar fotos do atlas (DermNet)
+
+# Roda sozinho quando este arquivo ou o baixar_atlas.py é enviado ao GitHub.
+# Baixa as fotos e salva a pasta atlas/ no repositório; o Vercel publica de novo.
+on:
+  push:
+    paths:
+      - '**/baixar_atlas.py'
+      - '.github/workflows/baixar-atlas.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  baixar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Baixar as fotos
+        run: python "$(git ls-files '*baixar_atlas.py' | head -n 1)"
+
+      - name: Salvar a pasta atlas no repositório
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Fotos do atlas (DermNet)"
+          git push
