@@ -1,0 +1,3 @@
+{
+  "buildCommand": "node baixar_atlas.mjs"
+}
