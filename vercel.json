@@ -1,3 +1,4 @@
 {
-  "buildCommand": "node baixar_atlas.mjs"
+  "buildCommand": "node baixar_atlas.mjs",
+  "outputDirectory": "public"
 }

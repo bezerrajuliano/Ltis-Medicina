@@ -1,7 +1,7 @@
 // baixar_atlas.mjs - roda no build do Vercel e baixa as fotos de exemplo da DermNet para atlas/
 // Fotos: DermNet (dermnetnz.org), licença CC BY-NC-ND - uso educacional, sem alterar as imagens.
 // Nunca quebra o deploy: se uma foto falhar, o app só mostra o espaço vazio.
-import { mkdir, writeFile, access } from 'node:fs/promises';
+import { mkdir, writeFile, access, cp, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -139,7 +139,7 @@ const FOTOS = {
  }
 };
 
-const pasta = join(dirname(fileURLToPath(import.meta.url)), 'atlas');
+const raiz = dirname(fileURLToPath(import.meta.url)), pasta = join(raiz, 'atlas');
 await mkdir(pasta, { recursive: true });
 let ok = 0, falhas = 0; const creditos = ['Fotos: DermNet (dermnetnz.org), licença CC BY-NC-ND. Uso educacional sem fins comerciais.', ''];
 for (const [tipo, { page, imgs }] of Object.entries(FOTOS)) {
@@ -158,4 +158,13 @@ for (const [tipo, { page, imgs }] of Object.entries(FOTOS)) {
 }
 await writeFile(join(pasta, 'creditos.txt'), creditos.join('\n') + '\n');
 console.log(`Atlas: ${ok} fotos, ${falhas} falhas.`);
+
+// Monta a pasta public/ que o Vercel publica: o site inteiro + a pasta atlas/.
+const saida = join(raiz, 'public');
+await rm(saida, { recursive: true, force: true }); await mkdir(saida);
+for (const nome of await readdir(raiz)) {
+  if (['public', '.git', '.github', '.vercel', 'node_modules'].includes(nome)) continue;
+  await cp(join(raiz, nome), join(saida, nome), { recursive: true });
+}
+console.log('Site copiado para public/.');
 process.exit(0);
